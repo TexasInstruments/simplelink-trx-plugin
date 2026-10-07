@@ -15,9 +15,12 @@ designs and platforms.
 This plugin is intended to work with the [SimpleLink Low Power F2 SDK](https://github.com/TexasInstruments/simplelink-lowpower-f2-sdk). 
 You will need to install the F2 SDK before using this plugin.
 
-This is version 1.00.00.52 of the SimpleLink TRX Plugin.
+This is version 1.00.00.53 of the SimpleLink TRX Plugin.
 
 ## What's New
+  - **This version only contains internal metadata updates for integrating 
+    with the TI Developer Zone; there are no embedded software changes 
+    from the 1.00.00.52 release.**
 
   - Device Configuration API can be used to set allow/disallow standby,
     to set the GPIO configuration and for the RF Mode. Please see the

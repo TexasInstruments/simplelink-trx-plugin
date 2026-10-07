@@ -2,7 +2,7 @@
     {
         "name": "Release Notes",
         "resourceType": "file",
-        "location": "../../release_notes_simplelink_trx_plugin_1_00_00_52.html",
+        "location": "../../release_notes_simplelink_trx_plugin_1_00_00_53.html",
         "devices": [
             "CC1352R1F3",
             "CC2642R1F"

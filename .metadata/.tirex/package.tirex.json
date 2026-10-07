@@ -3,7 +3,7 @@
         "metadataVersion": "3.1.0",
         "id": "com.ti.SIMPLELINK_TRX_PLUGIN",
         "name": "SimpleLink TRX Plugin",
-        "version": "1.00.00.52",
+        "version": "1.00.00.53",
         "type": "software",
         "devices": [
             "CC13x1",
@@ -28,14 +28,14 @@
                 "require": "optional"
             },
             {
+                "packageId": "ti_cgt_tiarmclang",
+                "version": "3.2.2",
+                "require": "optional"
+            },
+            {
                 "packageId": "sysconfig",
                 "version": "1.21.1",
                 "require": "mandatory"
-            },
-            {
-                "packageId": "ti_cgt_tiarmclang",
-                "version": "4.0.4.lts",
-                "require": "optional"
             },
             {
                 "packageId": "xdctools",
