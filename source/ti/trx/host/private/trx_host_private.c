@@ -196,9 +196,10 @@ SPI_Transport_Container *getSpiContainer(TRX_Host_Handle handle, uint8_t minLeng
     {
         hostSpiContainer = NULL;
     }
-    Plat_Util_endCriticalSection((uintptr_t)&key);
 
-    // Otherwise we need to allocate a brand new block
+    // Otherwise we need to allocate a brand new block. Kept inside the critical
+    // section: numFreeHostSpiContainers is also modified from HWI context in
+    // freeSpiContainer() and a non-atomic read-modify-write would lose counts.
     if((0U < handle->numFreeHostSpiContainers) && (NULL == hostSpiContainer))
     {
         // const uint8_t countBefore = handle->numFreeHostSpiContainers;
@@ -216,6 +217,7 @@ SPI_Transport_Container *getSpiContainer(TRX_Host_Handle handle, uint8_t minLeng
             // Log_printf(LogModule_TRX_HOST_CORE_RF, Log_VERBOSE, "RF: Buffer_Manager_getBuffer() returned NULL despite %d free containers available", countBefore);
         }
     }
+    Plat_Util_endCriticalSection((uintptr_t)&key);
 
     if(NULL == hostSpiContainer)
     {
@@ -244,7 +246,14 @@ void freeSpiContainer(TRX_Host_Handle handle, SPI_Transport_Container *pSpiConta
             "RF: freeSpiContainer: Buffer_Manager_freeBuffer FAILED status=%d ptr=0x%x (LEAK)",
             fbStatus, pSpiContainer);
     }
-    handle->numFreeHostSpiContainers += 1U;
+    else
+    {
+        // Must be atomic with the decrement in getSpiContainer(), which runs in task context
+        unsigned int key;
+        Plat_Util_startCriticalSection((uintptr_t)&key);
+        handle->numFreeHostSpiContainers += 1U;
+        Plat_Util_endCriticalSection((uintptr_t)&key);
+    }
     Log_printf(LogModule_TRX_HOST_CORE_RF, Log_VERBOSE, "RF: Container freed, Free count after: %d", handle->numFreeHostSpiContainers);
 }
 

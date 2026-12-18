@@ -34,273 +34,390 @@
 #include <stdint.h>
 #include <ti/trx/TRX.h>
 
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_wisun.h"
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_2gfsk50kbps.h"
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_2gfsk38p4kbps.h"
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_2gfsk9p6kbps.h"
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_general_purpose_gfsk.h"
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_2gfsk50kbps_lp.h"
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_sunoqpsk.h"
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_ofdmlr_8p33ksps.h"
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_ofdmlr_16p67ksps.h"
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_ofdmlr_66p67ksps.h"
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_xlr_20ksps.h"
-
-#define PTR_WISUN_RF_CONFIG                 ((uint8_t *)LRF_mainRegConfig_wisun)
-#define PTR_2GFSK_50KBPS_RF_CONFIG          ((uint8_t *)LRF_mainRegConfig_2gfsk50kbps)
-#define PTR_2GFSK38_4KBPS_RF_CONFIG         ((uint8_t *)LRF_mainRegConfig_2gfsk38p4kbps)
-#define PTR_2GFSK9P6KBPS_RF_CONFIG          ((uint8_t *)LRF_mainRegConfig_2gfsk9p6kbps)
-#define PTR_GENERAL_PURPOSE_GFSK_RF_CONFIG  ((uint8_t *)LRF_mainRegConfig_generalPurposeGfsk)
-#define PTR_2GFSK_50KBPS_LP_RF_CONFIG       ((uint8_t *)LRF_mainRegConfig_2gfsk50kbpsLp)
-#define PTR_SUNOQPSK_RF_CONFIG              ((uint8_t *)LRF_mainRegConfig_sunoqpsk)
-#define PTR_OFDMLR_8P33KSPS_RF_CONFIG       ((uint8_t *)LRF_mainRegConfig_ofdmlr8p33ksps)
-#define PTR_OFDMLR_16P67KSPS_RF_CONFIG      ((uint8_t *)LRF_mainRegConfig_ofdmlr16p67ksps)
-#define PTR_OFDMLR_66P67KSPS_RF_CONFIG      ((uint8_t *)LRF_mainRegConfig_ofdmlr66p67ksps)
-#define PTR_XLR_20KSPS_RF_CONFIG            ((uint8_t *)LRF_mainRegConfig_xlr20ksps)
-/* Add a PTR_<NAME>_RF_CONFIG macro here for each new rcl_settings header, e.g.:
- * #define PTR_MYPHY_RF_CONFIG              ((uint8_t *)LRF_mainRegConfig_myphy)
- * The LRF_mainRegConfig_<name> symbol comes from rcl_settings_<name>.h/.c. */
+#define RF_CONFIG_2GFSK50KBPS_ID           2
+#define RF_CONFIG_2GFSK38P4KBPS_ID         3
+#define RF_CONFIG_2GFSK9P6KBPS_ID          4
+#define RF_CONFIG_GENERAL_PURPOSE_GFSK_ID  5
+#define RF_CONFIG_2GFSK50KBPS_LP_ID        6
+#define RF_CONFIG_SUNOQPSK_ID              7
+#define RF_CONFIG_OFDMLR_8P33KSPS_ID       8
+#define RF_CONFIG_OFDMLR_16P67KSPS_ID      9
+#define RF_CONFIG_OFDMLR_66P67KSPS_ID      10
+#define RF_CONFIG_XLR_20KSPS_ID            11
+/* Add a RF_CONFIG_<NAME>_ID define here for each new rcl_settings header, e.g.:
+ * #define RF_CONFIG_MYPHY_ID              12
+ * The ID should be in the range 2-14, as 0, 1, and 15 are reserved. An ID may be reused if needed;
+ * if so, the NV area will be erased when swapping between settings using the same ID.
+ * To avoid frequent erasing, IDs should not be shared between settings typically used in the same run.
+ * ID 14 may be in use if a MDR is used with a large frequency table. It can still be re-used for 
+ * non-WISUN PHYs.
+ */
 
 PhySettings_Trx_RfSetting PhySettings_Trx_supportedPhys[] =
 {
     /* FSK PHYS */
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_0,
+        .phyIndex                   = PhySettings_Trx_PHY_0,
         .modem                      = TRX_RadioCommand_Modem_FSK,
         .header.fsk.fcs_mode        = 0, // CRC32
         .header.fsk.whitening       = 1, // Enabled
-        .PhySettings_phyName        = {"PHY 0: WiSUN Mode #2b, PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_FSK_MODE_2B_WISUN
+        .phyName                    = {"PHY 0: WiSUN Mode #2b"},
+        .packetType                 = PhySettings_SunFSKPacket,
+        .optionMask                 = TRX_PHY_FEATURE_FSK_MODE_2B,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_1,
+        .phyIndex                   = PhySettings_Trx_PHY_1,
         .modem                      = TRX_RadioCommand_Modem_FSK,
         .header.fsk.fcs_mode        = 0, // CRC32
         .header.fsk.whitening       = 1, // Enabled
-        .PhySettings_phyName        = {"PHY 1: WiSUN Mode #4b, PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_FSK_MODE_4B_WISUN
+        .phyName                    = {"PHY 1: WiSUN Mode #4b"},
+        .packetType                 = PhySettings_SunFSKPacket,
+        .optionMask                 = TRX_PHY_FEATURE_FSK_MODE_4B,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     /* OFDM PHYS */
+#ifndef RADIO_NO_OFDM
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_2,
+        .phyIndex                   = PhySettings_Trx_PHY_2,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS6,
         .header.ofdm.scrambler      = 0U,
-        .PhySettings_phyName        = {"PHY 2: Available ONLY ON TRX CC1407: OFDM WiSUN Option 1 MCS 6, PhySettings_TEST_RF_PERF"},
-        .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_1_WISUN
+        .phyName                    = {"PHY 2: OFDM WiSUN Option 1 MCS 6 (CC1407 only)"},
+        .packetType                 = PhySettings_SunOFDMPacket,
+        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_1,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_3,
+        .phyIndex                   = PhySettings_Trx_PHY_3,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS3,
         .header.ofdm.scrambler      = 0U,
-        .PhySettings_phyName        = {"PHY 3: Available ONLY ON TRX CC1407: OFDM WiSUN Option 2 MCS 3, PhySettings_TEST_RF_PERF"},
-        .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_2_WISUN
+        .phyName                    = {"PHY 3: OFDM WiSUN Option 2 MCS 3 (CC1407 only)"},
+        .packetType                 = PhySettings_SunOFDMPacket,
+        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_2,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_4,
+        .phyIndex                   = PhySettings_Trx_PHY_4,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS4,
         .header.ofdm.scrambler      = 0U,
-        .PhySettings_phyName        = {"PHY 4: Available ONLY ON TRX CC1407: OFDM WiSUN Option 2 MCS 4, PhySettings_TEST_RF_PERF"},
-        .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_2_WISUN
+        .phyName                    = {"PHY 4: OFDM WiSUN Option 2 MCS 4 (CC1407 only)"},
+        .packetType                 = PhySettings_SunOFDMPacket,
+        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_2,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_5,
+        .phyIndex                   = PhySettings_Trx_PHY_5,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS5,
         .header.ofdm.scrambler      = 0U,
-        .PhySettings_phyName        = {"PHY 5: Available ONLY ON TRX CC1407: OFDM WiSUN Option 2 MCS 5, PhySettings_TEST_RF_PERF"},
-        .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_2_WISUN
+        .phyName                    = {"PHY 5: OFDM WiSUN Option 2 MCS 5 (CC1407 only)"},
+        .packetType                 = PhySettings_SunOFDMPacket,
+        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_2,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_6,
+        .phyIndex                   = PhySettings_Trx_PHY_6,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS6,
         .header.ofdm.scrambler      = 0U,
-        .PhySettings_phyName        = {"PHY 6: Available ONLY ON TRX CC1407: OFDM WiSUN Option 2 MCS 6, PhySettings_TEST_RF_PERF"},
-        .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_2_WISUN
+        .phyName                    = {"PHY 6: OFDM WiSUN Option 2 MCS 6 (CC1407 only)"},
+        .packetType                 = PhySettings_SunOFDMPacket,
+        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_2,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_7,
+        .phyIndex                   = PhySettings_Trx_PHY_7,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS4,
         .header.ofdm.scrambler      = 0U,
-        .PhySettings_phyName        = {"PHY 7: Available ONLY ON TRX CC1407: OFDM WiSUN Option 3 MCS 4, PhySettings_TEST_RF_PERF"},
-        .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_3MCS16_WISUN
+        .phyName                    = {"PHY 7: OFDM WiSUN Option 3 MCS 4 (CC1407 only)"},
+        .packetType                 = PhySettings_SunOFDMPacket,
+        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_3MCS16,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_8,
+        .phyIndex                   = PhySettings_Trx_PHY_8,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS5,
         .header.ofdm.scrambler      = 0U,
-        .PhySettings_phyName        = {"PHY 8: Available ONLY ON TRX CC1407: OFDM WiSUN Option 3 MCS 5, PhySettings_TEST_RF_PERF"},
-        .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_3MCS16_WISUN
+        .phyName                    = {"PHY 8: OFDM WiSUN Option 3 MCS 5 (CC1407 only)"},
+        .packetType                 = PhySettings_SunOFDMPacket,
+        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_3MCS16,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_9,
+        .phyIndex                   = PhySettings_Trx_PHY_9,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS6,
         .header.ofdm.scrambler      = 0U,
-        .PhySettings_phyName        = {"PHY 9: Available ONLY ON TRX CC1407: OFDM WiSUN Option 3 MCS 6, PhySettings_TEST_RF_PERF"},
-        .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_3MCS16_WISUN
+        .phyName                    = {"PHY 9: OFDM WiSUN Option 3 MCS 6 (CC1407 only)"},
+        .packetType                 = PhySettings_SunOFDMPacket,
+        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_3MCS16,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_10,
+        .phyIndex                   = PhySettings_Trx_PHY_10,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS4,
         .header.ofdm.scrambler      = 0U,
-        .PhySettings_phyName        = {"PHY 10: Available ONLY ON TRX CC1407: OFDM WiSUN Option 4 MCS 4, PhySettings_TEST_RF_PERF"},
-        .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_4MCS26_WISUN
+        .phyName                    = {"PHY 10: OFDM WiSUN Option 4 MCS 4 (CC1407 only)"},
+        .packetType                 = PhySettings_SunOFDMPacket,
+        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_4MCS26,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_11,
+        .phyIndex                   = PhySettings_Trx_PHY_11,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS5,
         .header.ofdm.scrambler      = 0U,
-        .PhySettings_phyName        = {"PHY 11: Available ONLY ON TRX CC1407: OFDM WiSUN Option 4 MCS 5, PhySettings_TEST_RF_PERF"},
-        .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_4MCS26_WISUN
+        .phyName                    = {"PHY 11: OFDM WiSUN Option 4 MCS 5 (CC1407 only)"},
+        .packetType                 = PhySettings_SunOFDMPacket,
+        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_4MCS26,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_12,
+        .phyIndex                   = PhySettings_Trx_PHY_12,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS6,
         .header.ofdm.scrambler      = 0U,
-        .PhySettings_phyName        = {"PHY 12: Available ONLY ON TRX CC1407: OFDM WiSUN Option 4 MCS 6, PhySettings_TEST_RF_PERF"},
-        .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_4MCS26_WISUN
+        .phyName                    = {"PHY 12: OFDM WiSUN Option 4 MCS 6 (CC1407 only)"},
+        .packetType                 = PhySettings_SunOFDMPacket,
+        .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_4MCS26,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
+#else
+    /* Fill the removed places with zeros */
+    {0}, {0}, {0}, {0}, {0}, {0}, {0}, {0}, {0}, {0}, {0},
+#endif
     /* GENFSK PHYs */
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_13,
+        .phyIndex                   = PhySettings_Trx_PHY_13,
         .modem                      = TRX_RadioCommand_Modem_FSK,
         .header.fsk.fcs_mode        = 0, // not used
         .header.fsk.whitening       = 0, // not used
-        .PhySettings_phyName        = {"PHY 13: 50 kbps 25 kHz deviation 2-GFSK High performance, PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_2GFSK_50KBPS_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_WHITENING_DISABLED_2GFSK50KBPS
+        .phyName                    = {"PHY 13: 50 kbps 25 kHz deviation 2-GFSK High performance"},
+        .packetType                 = PhySettings_PropPacket,
+        .optionMask                 = TRX_PHY_FEATURE_WHITENING_DISABLED_2GFSK50KBPS,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig_2gfsk50kbps),
+            .hash                       = LRF_mainRegConfig_2gfsk50kbps_HASH,
+            .rfMode                     = TRX_RF_MODE_2GFSK50KBPS,
+            .rfConfigId                 = RF_CONFIG_2GFSK50KBPS_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_14,
+        .phyIndex                   = PhySettings_Trx_PHY_14,
         .modem                      = TRX_RadioCommand_Modem_FSK,
         .header.fsk.fcs_mode        = 0, // not used
         .header.fsk.whitening       = 0, // not used
-        .PhySettings_phyName        = {"PHY 14: 38.4 kbps 19.775 kHz deviation 2-GFSK, PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_2GFSK38_4KBPS_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_WHITENING_DISABLED_2GFSK38P4KBPS
+        .phyName                    = {"PHY 14: 38.4 kbps 19.775 kHz deviation 2-GFSK"},
+        .packetType                 = PhySettings_PropPacket,
+        .optionMask                 = TRX_PHY_FEATURE_WHITENING_DISABLED_2GFSK38P4KBPS,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig_2gfsk38p4kbps),
+            .hash                       = LRF_mainRegConfig_2gfsk38p4kbps_HASH,
+            .rfMode                     = TRX_RF_MODE_2GFSK38P4KBPS,
+            .rfConfigId                 = RF_CONFIG_2GFSK38P4KBPS_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_15,
+        .phyIndex                   = PhySettings_Trx_PHY_15,
         .modem                      = TRX_RadioCommand_Modem_FSK,
         .header.fsk.fcs_mode        = 0, // not used
         .header.fsk.whitening       = 0, // not used
-        .PhySettings_phyName        = {"PHY 15: 9.6 kbps 2.4 kHz deviation 2-GFSK, PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_2GFSK9P6KBPS_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_WHITENING_DISABLED_2GFSK9P6KBPS
+        .phyName                    = {"PHY 15: 9.6 kbps 2.4 kHz deviation 2-GFSK (CC1407 and CC1404 only)"},
+        .packetType                 = PhySettings_PropPacket,
+        .optionMask                 = TRX_PHY_FEATURE_WHITENING_DISABLED_2GFSK9P6KBPS,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig_2gfsk9p6kbps),
+            .hash                       = LRF_mainRegConfig_2gfsk9p6kbps_HASH,
+            .rfMode                     = TRX_RF_MODE_2GFSK9P6KBPS,
+            .rfConfigId                 = RF_CONFIG_2GFSK9P6KBPS_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_16,
+        .phyIndex                   = PhySettings_Trx_PHY_16,
         .modem                      = TRX_RadioCommand_Modem_FSK,
         .header.fsk.fcs_mode        = 0, // not used
         .header.fsk.whitening       = 0, // not used
-        .PhySettings_phyName        = {"PHY 16: General Purpose GFSK PHY, PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_GENERAL_PURPOSE_GFSK_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_WHITENING_DISABLED_GENERAL_PURPOSE_GFSK
+        .phyName                    = {"PHY 16: General Purpose GFSK PHY"},
+        .packetType                 = PhySettings_PropPacket,
+        .optionMask                 = TRX_PHY_FEATURE_WHITENING_DISABLED_GENERAL_PURPOSE_GFSK,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig_generalPurposeGfsk),
+            .hash                       = LRF_mainRegConfig_generalPurposeGfsk_HASH,
+            .rfMode                     = TRX_RF_MODE_GENERAL_PURPOSE_GFSK,
+            .rfConfigId                 = RF_CONFIG_GENERAL_PURPOSE_GFSK_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_17,
+        .phyIndex                   = PhySettings_Trx_PHY_17,
         .modem                      = TRX_RadioCommand_Modem_FSK,
         .header.fsk.fcs_mode        = 0, // not used
         .header.fsk.whitening       = 0, // not used
-        .PhySettings_phyName        = {"PHY 17: 50 kbps 25kHz deviation 2-GFSK Low Power , PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_2GFSK_50KBPS_LP_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_WHITENING_DISABLED_2GFSK50KBPS_LP
+        .phyName                    = {"PHY 17: 50 kbps 25kHz deviation 2-GFSK Low Power "},
+        .packetType                 = PhySettings_PropPacket,
+        .optionMask                 = TRX_PHY_FEATURE_WHITENING_DISABLED_2GFSK50KBPS_LP,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig_2gfsk50kbpsLp),
+            .hash                       = LRF_mainRegConfig_2gfsk50kbpsLp_HASH,
+            .rfMode                     = TRX_RF_MODE_2GFSK50KBPS_LP,
+            .rfConfigId                 = RF_CONFIG_2GFSK50KBPS_LP_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_18,
+        .phyIndex                   = PhySettings_Trx_PHY_18,
         .modem                      = TRX_RadioCommand_Modem_OQPSK,
         .header.fsk.fcs_mode        = 0, // not used
         .header.fsk.whitening       = 0, // not used
-        .PhySettings_phyName        = {"PHY 18: SUN OQPSK PHY RATE MODE 3 (50 kbps), PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_SUNOQPSK_RF_CONFIG,
-        .optionMask                 = 0
+        .phyName                    = {"PHY 18: SUN OQPSK PHY RATE MODE 3 (50 kbps) (CC1407 and CC1404 only)"},
+        .packetType                 = PhySettings_SunOQPSKPacket,
+        .optionMask                 = 0,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig_sunoqpsk),
+            .hash                       = LRF_mainRegConfig_sunoqpsk_HASH,
+            .rfMode                     = TRX_RF_MODE_SUNOQPSK,
+            .rfConfigId                 = RF_CONFIG_SUNOQPSK_ID,
+        },
     },
+#ifndef RADIO_NO_OFDM
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_19,
+        .phyIndex                   = PhySettings_Trx_PHY_19,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_LrOFDM_Rate_DSSS6,
         .header.ofdm.scrambler      = 0U, // not used
-        .PhySettings_phyName        = {"PHY 19: Available ONLY ON TRX CC1407: OFDM-LR (8.33 ksps, DSSS=(6,1)), PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_OFDMLR_8P33KSPS_RF_CONFIG,
-        .optionMask                 = 0
+        .phyName                    = {"PHY 19: OFDM-LR (8.33 ksps, DSSS=(6,1)) (CC1407 only)"},
+        .packetType                 = PhySettings_OFDMLRPacket,
+        .optionMask                 = 0,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig_ofdmlr8p33ksps),
+            .hash                       = LRF_mainRegConfig_ofdmlr8p33ksps_HASH,
+            .rfMode                     = TRX_RF_MODE_OFDMLR_8P33KSPS,
+            .rfConfigId                 = RF_CONFIG_OFDMLR_8P33KSPS_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_20,
+        .phyIndex                   = PhySettings_Trx_PHY_20,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_LrOFDM_Rate_DSSS6,
         .header.ofdm.scrambler      = 0U, // not used
-        .PhySettings_phyName        = {"PHY 20: Available ONLY ON TRX CC1407: OFDM-LR (16.67 ksps, DSSS=(6,1)), PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_OFDMLR_16P67KSPS_RF_CONFIG,
-        .optionMask                 = 0
+        .phyName                    = {"PHY 20: OFDM-LR (16.67 ksps, DSSS=(6,1)) (CC1407 only)"},
+        .packetType                 = PhySettings_OFDMLRPacket,
+        .optionMask                 = 0,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig_ofdmlr16p67ksps),
+            .hash                       = LRF_mainRegConfig_ofdmlr16p67ksps_HASH,
+            .rfMode                     = TRX_RF_MODE_OFDMLR_16P67KSPS,
+            .rfConfigId                 = RF_CONFIG_OFDMLR_16P67KSPS_ID,
+        },
     },
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_21,
+        .phyIndex                   = PhySettings_Trx_PHY_21,
         .modem                      = TRX_RadioCommand_Modem_OFDM,
         .header.ofdm.rate           = TRX_PayloadHeader_LrOFDM_Rate_DSSS2,
         .header.ofdm.scrambler      = 0U, // not used
-        .PhySettings_phyName        = {"PHY 21: Available ONLY ON TRX CC1407: OFDM-LR (66.67 ksps, DSSS=(2,1)), PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_OFDMLR_66P67KSPS_RF_CONFIG,
-        .optionMask                 = 0
+        .phyName                    = {"PHY 21: OFDM-LR (66.67 ksps, DSSS=(2,1)) (CC1407 only)"},
+        .packetType                 = PhySettings_OFDMLRPacket,
+        .optionMask                 = 0,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig_ofdmlr66p67ksps),
+            .hash                       = LRF_mainRegConfig_ofdmlr66p67ksps_HASH,
+            .rfMode                     = TRX_RF_MODE_OFDMLR_66P67KSPS,
+            .rfConfigId                 = RF_CONFIG_OFDMLR_66P67KSPS_ID,
+        },
     },
+#else
+    /* Fill the removed places with zeros */
+    {0}, {0}, {0},
+#endif
     /* XLR PHY */
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_22,
+        .phyIndex                   = PhySettings_Trx_PHY_22,
         .modem                      = TRX_RadioCommand_Modem_FSK,
         .header.fsk.fcs_mode        = 0, // not used
         .header.fsk.whitening       = 0, // not used
-        .PhySettings_phyName        = {"PHY 22: XLR 20KSPS (DSSS 2), PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_XLR_20KSPS_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_DSSS_2_XLR_20KSPS
+        .phyName                    = {"PHY 22: XLR 20KSPS (DSSS 2)"},
+        .packetType                 = PhySettings_PropPacket,
+        .optionMask                 = TRX_PHY_FEATURE_DSSS_2_XLR_20KSPS,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig_xlr20ksps),
+            .hash                       = LRF_mainRegConfig_xlr20ksps_HASH,
+            .rfMode                     = TRX_RF_MODE_XLR_20KSPS,
+            .rfConfigId                 = RF_CONFIG_XLR_20KSPS_ID,
+        },
     },
     /* ------------------------------ EXAMPLE STRUCT ------------------------------
      * Copy this block, uncomment it, and edit the fields to add a new PHY. Each
      * field:
-     *   .PhySettings_phyIndex : the enum value added in PhySettings_trx.h. Must be
+     *   .phyIndex             : the enum value added in PhySettings_trx.h. Must be
      *                           unique and must match this entry's position when
      *                           indexed as PhySettings_Trx_supportedPhys[index].
      *   .modem                : TRX_RadioCommand_Modem_FSK / _OQPSK / _OFDM .
@@ -310,29 +427,34 @@ PhySettings_Trx_RfSetting PhySettings_Trx_supportedPhys[] =
      *   .header               : payload-header fields for this modem (fsk / ofdm
      *                           union member). Ignored for modems that don't
      *                           use it.
-     *   .PhySettings_phyName  : string shown by the ATPPN? command / PHY list.
-     *   .PhySettings_testType : PhySettings_TEST_RF_PERF or _STUDIO_COMPL.
-     *   .rfConfig             : PTR_<NAME>_RF_CONFIG macro defined above, i.e. the
-     *                           rcl_settings blob this PHY loads onto the radio.
+     *   .phyName              : string shown by the ATPPN? command / PHY list.
+     *   .packetType           : packet type to assume for RX or TC
      *   .optionMask           : TRX_PHY_FEATURE_* option bits from the matching
      *                           rcl_settings header (0 if none).
-     *
-     * If the new PHY needs an RF mode other than TRX_RfMode_SUN (e.g. Prop FSK,
-     * XLR, narrow-band peak AGC) or a non-SUN payload header, also update the
-     * range macros in PhySettings_trx.h and the corresponding checks in
-     * radio_trx.c (Radio_Trx_setupPhy and composePayload).
+     *   .rfConfig.pointer     : ((uint8_t *)LRF_mainRegConfig_<name>), pointer to the
+     *                           rcl_settings blob this PHY loads onto the radio.
+     *   .rfConfig.hash        : LRF_mainRegConfig_<name>_HASH; hash of the rcl_settings
+     *                           blob, used to verify integrity
+     *   .rfConfig.rfMode      : TRX_RF_MODE_<NAME>, RF mode this PHY uses
+     *   .rfConfig.rfConfigId  : RF_CONFIG_<NAME>_ID; id used to identify this RF
+     *                            configuration; set above
      * ----------------------------------------------------------------------------
      */
     /*
     {
-        .PhySettings_phyIndex       = PhySettings_Trx_PHY_23,
+        .phyIndex                   = PhySettings_Trx_PHY_23,
         .modem                      = TRX_RadioCommand_Modem_FSK,
         .header.fsk.fcs_mode        = 0, // CRC32
         .header.fsk.whitening       = 1, // Enabled
-        .PhySettings_phyName        = {"PHY 23: WiSUN Mode 5, PhySettings_TEST_STUDIO_COMPL"},
-        .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-        .rfConfig                   = PTR_WISUN_RF_CONFIG,
-        .optionMask                 = TRX_PHY_FEATURE_FSK_MODE_5_WISUN
+        .phyName                    = {"PHY 23: WiSUN Mode 5"},
+        .packetType                 = PhySettings_SunFskPacket,
+        .optionMask                 = TRX_PHY_FEATURE_FSK_MODE_5,
+        .rfConfig                   = {
+            .pointer                    = ((uint8_t *)LRF_mainRegConfig),
+            .hash                       = LRF_mainRegConfig_HASH,
+            .rfMode                     = TRX_RF_MODE,
+            .rfConfigId                 = RF_CONFIG_WISUN_ID,
+        },
     },
     */
 };

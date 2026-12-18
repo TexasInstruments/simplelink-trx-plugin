@@ -35,22 +35,53 @@
 #include "wisun_delta_tables_AU_NZ.h"
 
 // DeltaTable for AU_NZ, ChannelPlanID 48
-// Size in bytes: 16
+// Size in bytes: 100
 const uint32_t wisun_delta_table_AU_NZ_from_ChannelPlanID48[] =
 {
-    0x00000003,    //  ConfigSegment(length=3, feature_mask=0, inverted=False, compound=False)
-    0x00309001,    //  ConfigRegion(length=2, operation=<ConfigRegionOperation.Par_Reference_32bit: 9>, address=48)
-    0x00020064,    //  ConfigValue32(value32=131172)
-    0x00000000     //  ConfigValue32(value32=0)
+    0x00000018,    //  ConfigSegment(length=24, feature_mask=0, inverted=False, compound=False)
+    0x00309016,    //  ConfigRegion(length=23, operation=<ConfigRegionOperation.Par_Reference_32bit: 9>, address=48)
+    0x06020064,    //  ConfigValue32(value32=100794468)
+    0x0400000c,    //  ConfigValue32(value32=67108876)
+    0x0202000a,    //  ConfigValue32(value32=33685514)
+    0x00000008,    //  ConfigValue32(value32=8)
+    0xfe020006,    //  ConfigValue32(value32=4261543942)
+    0x04000004,    //  ConfigValue32(value32=67108868)
+    0x02020002,    //  ConfigValue32(value32=33685506)
+    0x00000000,    //  ConfigValue32(value32=0)
+    0xfe0200fe,    //  ConfigValue32(value32=4261544190)
+    0x040000fc,    //  ConfigValue32(value32=67109116)
+    0x02020006,    //  ConfigValue32(value32=33685510)
+    0x00000004,    //  ConfigValue32(value32=4)
+    0xfe020002,    //  ConfigValue32(value32=4261543938)
+    0x04000000,    //  ConfigValue32(value32=67108864)
+    0x020200fe,    //  ConfigValue32(value32=33685758)
+    0x040000fc,    //  ConfigValue32(value32=67109116)
+    0x020200fa,    //  ConfigValue32(value32=33685754)
+    0x000000f8,    //  ConfigValue32(value32=248)
+    0xfe0200f6,    //  ConfigValue32(value32=4261544182)
+    0xfc0000f4,    //  ConfigValue32(value32=4227858676)
+    0xfafe00f2,    //  ConfigValue32(value32=4210950386)
+    0xf8fc00f0,    //  ConfigValue32(value32=4177264880)
+    0x000000ee     //  ConfigValue32(value32=238)
 };
 
 // DeltaTable for AU_NZ, ChannelPlanID 49
-// Size in bytes: 12
+// Size in bytes: 52
 const uint32_t wisun_delta_table_AU_NZ_from_ChannelPlanID49[] =
 {
-    0x00000002,    //  ConfigSegment(length=2, feature_mask=0, inverted=False, compound=False)
-    0x00309000,    //  ConfigRegion(length=1, operation=<ConfigRegionOperation.Par_Reference_32bit: 9>, address=48)
-    0x00000064     //  ConfigValue32(value32=100)
+    0x0000000c,    //  ConfigSegment(length=12, feature_mask=0, inverted=False, compound=False)
+    0x0030900a,    //  ConfigRegion(length=11, operation=<ConfigRegionOperation.Par_Reference_32bit: 9>, address=48)
+    0x04000064,    //  ConfigValue32(value32=67108964)
+    0x0000000a,    //  ConfigValue32(value32=10)
+    0x04000006,    //  ConfigValue32(value32=67108870)
+    0x00000002,    //  ConfigValue32(value32=2)
+    0x040000fe,    //  ConfigValue32(value32=67109118)
+    0x00000006,    //  ConfigValue32(value32=6)
+    0x04000002,    //  ConfigValue32(value32=67108866)
+    0x040000fe,    //  ConfigValue32(value32=67109118)
+    0x000000fa,    //  ConfigValue32(value32=250)
+    0xfc0000f6,    //  ConfigValue32(value32=4227858678)
+    0x000000f2     //  ConfigValue32(value32=242)
 };
 
 /*****************************************
@@ -74,69 +105,69 @@ int16_t get_wisun_delta_table_baseindex_AU_NZ(uint16_t channelPlanId, uint16_t c
         case 48: switch (channel)
             {
                 case 0: return 0;
-                case 1: return 2;
-                case 2: return 0;
-                case 3: return 2;
-                case 4: return 0;
-                case 5: return 2;
-                case 6: return 0;
-                case 7: return 2;
-                case 8: return 0;
-                case 9: return 2;
-                case 10: return 0;
-                case 11: return 2;
-                case 12: return 0;
-                case 13: return 2;
-                case 14: return 0;
-                case 15: return 2;
-                case 16: return 0;
-                case 17: return 2;
-                case 18: return 0;
-                case 19: return 2;
-                case 20: return 0;
-                case 21: return 2;
-                case 22: return 0;
-                case 23: return 2;
-                case 24: return 0;
-                case 25: return 2;
-                case 26: return 0;
-                case 27: return 2;
-                case 28: return 0;
-                case 29: return 2;
-                case 30: return 0;
-                case 31: return 2;
-                case 32: return 0;
-                case 33: return 2;
-                case 34: return 0;
-                case 35: return 2;
-                case 36: return 0;
-                case 37: return 2;
-                case 38: return 0;
-                case 39: return 2;
-                case 40: return 0;
-                case 41: return 2;
-                case 42: return 0;
-                case 43: return 2;
-                case 44: return 0;
-                case 45: return 2;
-                case 46: return 0;
-                case 47: return 2;
-                case 48: return 0;
-                case 49: return 2;
-                case 50: return 0;
-                case 51: return 2;
-                case 52: return 0;
-                case 53: return 2;
-                case 54: return 0;
-                case 55: return 2;
-                case 56: return 0;
-                case 57: return 2;
-                case 58: return 0;
-                case 59: return 2;
-                case 60: return 0;
-                case 61: return 2;
-                case 62: return 0;
-                case 63: return 2;
+                case 1: return 4;
+                case 2: return 8;
+                case 3: return 12;
+                case 4: return 16;
+                case 5: return 20;
+                case 6: return 24;
+                case 7: return 28;
+                case 8: return 32;
+                case 9: return 36;
+                case 10: return 40;
+                case 11: return 44;
+                case 12: return 48;
+                case 13: return 52;
+                case 14: return 56;
+                case 15: return 12;
+                case 16: return 16;
+                case 17: return 20;
+                case 18: return 24;
+                case 19: return 28;
+                case 20: return 32;
+                case 21: return 36;
+                case 22: return 40;
+                case 23: return 44;
+                case 24: return 48;
+                case 25: return 52;
+                case 26: return 56;
+                case 27: return 12;
+                case 28: return 16;
+                case 29: return 20;
+                case 30: return 24;
+                case 31: return 28;
+                case 32: return 32;
+                case 33: return 36;
+                case 34: return 40;
+                case 35: return 44;
+                case 36: return 48;
+                case 37: return 52;
+                case 38: return 56;
+                case 39: return 12;
+                case 40: return 16;
+                case 41: return 20;
+                case 42: return 24;
+                case 43: return 28;
+                case 44: return 32;
+                case 45: return 36;
+                case 46: return 40;
+                case 47: return 44;
+                case 48: return 48;
+                case 49: return 52;
+                case 50: return 56;
+                case 51: return 12;
+                case 52: return 16;
+                case 53: return 20;
+                case 54: return 24;
+                case 55: return 28;
+                case 56: return 32;
+                case 57: return 60;
+                case 58: return 64;
+                case 59: return 68;
+                case 60: return 72;
+                case 61: return 76;
+                case 62: return 80;
+                case 63: return 84;
                 // Invalid channel for AU_NZ, ChannelPlanID 48
                 default: return WISUN_DELTA_TABLE_BASEINDEX_INVALID;
             }
@@ -144,37 +175,36 @@ int16_t get_wisun_delta_table_baseindex_AU_NZ(uint16_t channelPlanId, uint16_t c
         case 49: switch (channel)
             {
                 case 0: return 0;
-                case 1: return 0;
-                case 2: return 0;
-                case 3: return 0;
-                case 4: return 0;
-                case 5: return 0;
-                case 6: return 0;
-                case 7: return 0;
-                case 8: return 0;
-                case 9: return 0;
-                case 10: return 0;
-                case 11: return 0;
-                case 12: return 0;
-                case 13: return 0;
-                case 14: return 0;
-                case 15: return 0;
-                case 16: return 0;
-                case 17: return 0;
-                case 18: return 0;
-                case 19: return 0;
-                case 20: return 0;
-                case 21: return 0;
-                case 22: return 0;
-                case 23: return 0;
-                case 24: return 0;
-                case 25: return 0;
-                case 26: return 0;
-                case 27: return 0;
-                case 28: return 0;
-                case 29: return 0;
-                case 30: return 0;
-                case 31: return 0;
+                case 1: return 4;
+                case 2: return 8;
+                case 3: return 12;
+                case 4: return 16;
+                case 5: return 20;
+                case 6: return 24;
+                case 7: return 4;
+                case 8: return 8;
+                case 9: return 12;
+                case 10: return 16;
+                case 11: return 20;
+                case 12: return 24;
+                case 13: return 4;
+                case 14: return 8;
+                case 15: return 12;
+                case 16: return 16;
+                case 17: return 20;
+                case 18: return 24;
+                case 19: return 4;
+                case 20: return 8;
+                case 21: return 12;
+                case 22: return 16;
+                case 23: return 20;
+                case 24: return 24;
+                case 25: return 4;
+                case 26: return 8;
+                case 27: return 12;
+                case 28: return 28;
+                case 29: return 32;
+                case 30: return 36;
                 // Invalid channel for AU_NZ, ChannelPlanID 49
                 default: return WISUN_DELTA_TABLE_BASEINDEX_INVALID;
             }
@@ -192,6 +222,8 @@ int16_t get_wisun_channelPlanId_from_channelPlanIdIdx_AU_NZ(uint8_t channelPlanI
     {
         case 0: return 48;
         case 1: return 49;
+        case 2: return 50;
+        case 3: return 51;
         default: return WISUN_CHANNELPLANID_INVALID;
     }
 }
@@ -304,8 +336,43 @@ int16_t get_wisun_channel_from_frequency_AU_NZ(uint16_t channelPlanId, uint32_t 
                 case 926600: return 28;
                 case 927000: return 29;
                 case 927400: return 30;
-                case 927800: return 31;
                 // Invalid frequency for AU_NZ, ChannelPlanID 49
+                default: return WISUN_CHANNEL_INVALID;
+            }
+        // Frequency to channel mapping for AU_NZ, ChannelPlanID 50
+        case 50: switch (frequency)
+            {
+                case 915800: return 0;
+                case 916600: return 1;
+                case 917400: return 2;
+                case 918200: return 3;
+                case 919000: return 4;
+                case 919800: return 5;
+                case 920600: return 6;
+                case 921400: return 7;
+                case 922200: return 8;
+                case 923000: return 9;
+                case 923800: return 10;
+                case 924600: return 11;
+                case 925400: return 12;
+                case 926200: return 13;
+                case 927000: return 14;
+                // Invalid frequency for AU_NZ, ChannelPlanID 50
+                default: return WISUN_CHANNEL_INVALID;
+            }
+        // Frequency to channel mapping for AU_NZ, ChannelPlanID 51
+        case 51: switch (frequency)
+            {
+                case 916400: return 0;
+                case 917600: return 1;
+                case 918800: return 2;
+                case 920000: return 3;
+                case 921200: return 4;
+                case 922400: return 5;
+                case 923600: return 6;
+                case 924800: return 7;
+                case 926000: return 8;
+                // Invalid frequency for AU_NZ, ChannelPlanID 51
                 default: return WISUN_CHANNEL_INVALID;
             }
         default: return WISUN_CHANNEL_INVALID;
@@ -420,8 +487,43 @@ uint32_t get_wisun_frequency_from_channel_AU_NZ(uint16_t channelPlanId, int16_t 
                 case 28: return 926600;
                 case 29: return 927000;
                 case 30: return 927400;
-                case 31: return 927800;
                 // Invalid channel for AU_NZ, ChannelPlanID 49
+                default: return WISUN_FREQ_INVALID;
+            }
+        // Frequency to channel mapping for AU_NZ, ChannelPlanID 50
+        case 50: switch (channel)
+            {
+                case 0: return 915800;
+                case 1: return 916600;
+                case 2: return 917400;
+                case 3: return 918200;
+                case 4: return 919000;
+                case 5: return 919800;
+                case 6: return 920600;
+                case 7: return 921400;
+                case 8: return 922200;
+                case 9: return 923000;
+                case 10: return 923800;
+                case 11: return 924600;
+                case 12: return 925400;
+                case 13: return 926200;
+                case 14: return 927000;
+                // Invalid channel for AU_NZ, ChannelPlanID 50
+                default: return WISUN_FREQ_INVALID;
+            }
+        // Frequency to channel mapping for AU_NZ, ChannelPlanID 51
+        case 51: switch (channel)
+            {
+                case 0: return 916400;
+                case 1: return 917600;
+                case 2: return 918800;
+                case 3: return 920000;
+                case 4: return 921200;
+                case 5: return 922400;
+                case 6: return 923600;
+                case 7: return 924800;
+                case 8: return 926000;
+                // Invalid channel for AU_NZ, ChannelPlanID 51
                 default: return WISUN_FREQ_INVALID;
             }
         default: return WISUN_FREQ_INVALID;

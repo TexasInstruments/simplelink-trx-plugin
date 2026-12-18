@@ -2,7 +2,7 @@
     {
         "name": "Release Notes",
         "resourceType": "file",
-        "location": "../../release_notes_simplelink_trx_plugin_1_00_00_53.html",
+        "location": "../../release_notes_simplelink_trx_plugin_1_00_00_67.html",
         "devices": [
             "CC1352R1F3",
             "CC2642R1F"
@@ -89,7 +89,7 @@
     {
         "name": "TRX Host Driver Release Notes",
         "resourceType": "file",
-        "location": "../../docs/trx_prop_rf/trxhost_1_03_00_release_notes.html",
+        "location": "../../docs/trx_prop_rf/trxhost_1_04_00_release_notes.html",
         "devices": [
             "CC13x1",
             "CC13x2",

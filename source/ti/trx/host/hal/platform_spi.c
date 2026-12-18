@@ -76,8 +76,9 @@
 #define PLAT_SPI_FRAME_FORMAT      (SPI_POL0_PHA0)
 #define PLAT_SPI_TRANSFER_MODE     (SPI_MODE_CALLBACK)
 #define PLAT_SPI_NUM_TRANSACTIONS  (2U)
-#define PLAT_SPI_TRX_READY_POLL_INTERVAL_US  (30U) 
+#define PLAT_SPI_TRX_READY_POLL_INTERVAL_US  (30U)
 #define PLAT_SPI_POCI_WAIT_TIMEOUT_US        (10000U)
+#define PLAT_SPI_POCI_STABLE_US              (2U)
 
 /** CPU Frequency in Hertz */
 #define CPU_FREQ_HZ     (48000000U)
@@ -511,6 +512,9 @@ Plat_SPI_Status Plat_SPI_assertCs(Plat_SPI_Handle handle)
     Plat_Util_startCriticalSection((uintptr_t)&key);
     Plat_SPI_Status status = Plat_SPI_Invalid_Handle;
 
+    /* Restore POCI pull before asserting CS */
+    restorePociPullUp();
+
     if(NULL != handle)
     {
         if(PLAT_SPI_IS_OPEN(handle))
@@ -524,10 +528,28 @@ Plat_SPI_Status Plat_SPI_assertCs(Plat_SPI_Handle handle)
                 // to receive. This handshake is tied to the CS falling edge;
                 // continuation transactions reuse the already-low CS and must
                 // not repeat it (see spi_transport transactionCompleteCb).
+                //
+                // POCI must not just go low, it must stay low continuously
+                // for PLAT_SPI_POCI_STABLE_US before we consider the TRX
+                // actually ready. Any high reading (including after POCI had
+                // already gone low once) resets the stability count and we
+                // simply resume waiting for it to go low again.
                 uint32_t elapsedUs = 0U;
+                uint32_t stableLowUs = 0U;
                 status = Plat_SPI_Success;
-                while(0U != GPIO_read(CONFIG_SPI_POCI))
+                while(stableLowUs < PLAT_SPI_POCI_STABLE_US)
                 {
+                    if(0U != GPIO_read(CONFIG_SPI_POCI))
+                    {
+                        // Still high, or went high again after being low -
+                        // restart the stability count and keep waiting.
+                        stableLowUs = 0U;
+                    }
+                    else
+                    {
+                        stableLowUs++;
+                    }
+
                     Plat_Util_blockCPU(1U);
                     elapsedUs++;
                     if(elapsedUs >= PLAT_SPI_POCI_WAIT_TIMEOUT_US)

@@ -1,0 +1,21 @@
+[
+    {
+        "files": [
+            "+../rfPacketTxOffChipAckGenFSK.c -> rfPacketTxOffChipAckGenFSK.c",
+            "+../README.md -> README.md",
+            "+../rfconfig/BP_CC140XP_X_FE/rcl_settings_2gfsk50kbps.c -> rfconfig/BP_CC140XP_X_FE/rcl_settings_2gfsk50kbps.c",
+            "+../rfconfig/BP_CC140XP_X_FE/rcl_settings_2gfsk50kbps.h -> rfconfig/BP_CC140XP_X_FE/rcl_settings_2gfsk50kbps.h",
+            "+../rfconfig/BP_CC140XP_X_FE/rcl_settings_2gfsk50kbps_hash.h -> rfconfig/BP_CC140XP_X_FE/rcl_settings_2gfsk50kbps_hash.h",
+            "+../rfconfig/BP_CC140XP_89_DF/rcl_settings_2gfsk50kbps.c -> rfconfig/BP_CC140XP_89_DF/rcl_settings_2gfsk50kbps.c",
+            "+../rfconfig/BP_CC140XP_89_DF/rcl_settings_2gfsk50kbps.h -> rfconfig/BP_CC140XP_89_DF/rcl_settings_2gfsk50kbps.h",
+            "+../rfconfig/BP_CC140XP_89_DF/rcl_settings_2gfsk50kbps_hash.h -> rfconfig/BP_CC140XP_89_DF/rcl_settings_2gfsk50kbps_hash.h",
+            "+../../../../../../source/ti/trx/host/hal/platform.h -> source/ti/trx/host/hal/platform.h",
+            "+../../../../../../source/ti/trx/host/hal/platform_spi.c -> source/ti/trx/host/hal/platform_spi.c",
+            "+../../../../../../source/ti/trx/host/hal/platform_util.c -> source/ti/trx/host/hal/platform_util.c",
+            "+../rfPacketTxOffChipAckGenFSK.syscfg -> rfPacketTxOffChipAckGenFSK.syscfg",
+            "+../main_nortos.c -> main_nortos.c",
+            "+../syscall_stubs.c -> syscall_stubs.c",
+            "+../nortos/gcc/cc13x2x7_cc26x2x7_nortos.lds -> cc13x2x7_cc26x2x7_nortos.lds"
+        ]
+    }
+]

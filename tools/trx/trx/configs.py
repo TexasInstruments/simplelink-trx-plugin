@@ -83,19 +83,24 @@ class Config:
 
 def read_config_directory_with_power_levels(
     path: Path, get_power_levels=True
-) -> Tuple[Dict[str, Config], Dict[str, List[float]], Dict[str, List[float]]]:
+) -> Tuple[Dict[str, Config], Dict[str, List[float]], Dict[str, List[float]], Dict[str, List[float]]]:
     c_configs = path.glob("*.c")  # Path(__file__).absolute().parent.glob('lrf_register*.c')
     configs = {}
     converted = {}
     powerLevels = {}
     powerLevelsHigh = {}
+    powerLevelsHighOfdm = {}
     for c in c_configs:
         filetext = open(c).read()
+        # Exports without PHY abbreviation (e.g. rcl_settings_wisun.c) have no name suffix on their
+        # symbols, name those after the file instead
+        file_name = c.stem.removeprefix("rcl_settings_")
         if matches := re.finditer(
-            r"^const uint32_t LRF_(frontend|main)?[Rr]egConfig_(.*?)\[\] =\n{\n([^}]+)", filetext, re.M
+            r"^const uint32_t LRF_(frontend|main)?[Rr]egConfig_?(.*?)\[\] =\n{\n([^}]+)", filetext, re.M
         ):
             for m in matches:
                 type, name, config = m.groups()
+                name = name or file_name
                 rows = [re.match(r"^\s+(0x[0-9a-zA-Z]+),?\s+\/\/\s+(.*)$", cf) for cf in config.split("\n") if len(cf)]
                 if any(_ is None for _ in rows):
                     raise ValueError(f"Problem parsing file {c}")
@@ -111,13 +116,14 @@ def read_config_directory_with_power_levels(
                 ]
         if get_power_levels and (
             matches := re.finditer(
-                r"^const TRX_TxPowerLevels TRX_(txPowerLevels|txPowerLevelsHigh)_(.\w+) *= *{\n *\.numEntries *= *0x([0-9A-F]+),\n *\.powerLevels *= *\{([^;]+)",
+                r"^const TRX_TxPowerLevels TRX_(txPowerLevelsHighOfdm|txPowerLevelsHigh|txPowerLevels)(?:_(\w+))? *= *{\n *\.numEntries *= *0x([0-9A-F]+),\n *\.powerLevels *= *\{([^;]+)",
                 filetext,
                 re.M,
             )
         ):
             for m in matches:
                 type, name, len_hex, contents = m.groups()
+                name = name or file_name
                 length = int(len_hex, 16)
                 rows = [
                     re.match(r"^\s+\{ *\.fraction *= *([01]), *\.dBm *= *([+-]?\d+) *\}.*$", cf)
@@ -135,20 +141,27 @@ def read_config_directory_with_power_levels(
                     levels.append(int(db) + (int(fb) * 0.5))
                 if type == "txPowerLevelsHigh":
                     powerLevelsHigh[name] = levels
+                elif type == "txPowerLevelsHighOfdm":
+                    powerLevelsHighOfdm[name] = levels
                 else:
                     powerLevels[name] = levels
 
-    return configs, powerLevels, powerLevelsHigh
+    return configs, powerLevels, powerLevelsHigh, powerLevelsHighOfdm
 
 
 def read_config_directory(path: Path) -> Dict[str, Config]:
-    configs, _, _ = read_config_directory_with_power_levels(path, get_power_levels=False)
+    configs, _, _, _ = read_config_directory_with_power_levels(path, get_power_levels=False)
     return configs
 
 
 class ConfigDatabase:
     def __init__(self, configs_path, target_device):
-        self.configs, self.powerLevels, self.powerLevelsHigh = read_config_directory_with_power_levels(configs_path)
+        (
+            self.configs,
+            self.powerLevels,
+            self.powerLevelsHigh,
+            self.powerLevelsHighOfdm,
+        ) = read_config_directory_with_power_levels(configs_path)
         self.target_device = target_device
         # Each PHY option points to the combined PHY that contains it.
         # The HarcodedPhy class can be used to extract the option mask needed
@@ -189,7 +202,9 @@ class ConfigDatabase:
             HardcodedPhy.PROPFSK38p4kbps: "2gfsk38p4kbps",
             HardcodedPhy.PROPFSK50kbps_LowPower: "2gfsk50kbpsLp",
             HardcodedPhy.PROPFSK50kbps_GeneralPurpose: "generalPurposeGfsk",
-            HardcodedPhy.PROPOOK4_8kbps: "propook",
+            HardcodedPhy.PROPFSK1000kbps: "2gfsk1000kbps",
+            HardcodedPhy.PROPOOK4_8kbps: "propook4p8kbps",
+            HardcodedPhy.PROPOOK16p384kbps_manchester: "propook16p384kbpsManchester",
             HardcodedPhy.SUNOQPSK: "sunoqpsk",
             HardcodedPhy.XLR_20Ksps_Dss2: "xlr20ksps",
             HardcodedPhy.XLR_20Ksps_Dss4: "xlr20ksps",
@@ -203,6 +218,25 @@ class ConfigDatabase:
             HardcodedPhy.DUALRX_SUNOQPSK_PROPFSK38p4kbps: "dualrxSunOqpsk2gfsk38p4kbps",
             HardcodedPhy.DUALRX_SUNOQPSK_PROPFSK50kbps: "dualrxSunOqpsk2gfsk50kbps",
             HardcodedPhy.DUALRX_SUNOFDM_O3_PROPFSK50kbps: "dualrxSunOfdmO32gfsk50kbps",
+            HardcodedPhy.OMS_TX_10kbps: "omsUlTx",
+            HardcodedPhy.OMS_TX_125kbps: "omsUlTx",
+            HardcodedPhy.SIGFOX_TX_100bps: "sigfox",
+            HardcodedPhy.SIGFOX_TX_600bps: "sigfox",
+            HardcodedPhy.SUNFSK1b_BZ: "wisunBz",
+            HardcodedPhy.SUNFSK3_BZ: "wisunBz",
+            HardcodedPhy.SUNOFDMo2_BZ: "wisunBz",
+            HardcodedPhy.SUNOFDMo3MCS16_BZ: "wisunBz",
+            HardcodedPhy.SUNOFDMo4MCS26_BZ: "wisunBz",
+            HardcodedPhy.SUNFSK1a_EU: "wisunEu",
+            HardcodedPhy.SUNOFDMo4MCS26_EU: "wisunEu",
+            HardcodedPhy.SUNFSK2b_JP: "wisunJp",
+            HardcodedPhy.SUNOFDMo3MCS16_JP: "wisunJp",
+            HardcodedPhy.SUNOFDMo4MCS26_JP: "wisunJp",
+            HardcodedPhy.SUNFSK1b_NA: "wisunNa",
+            HardcodedPhy.SUNFSK3_NA: "wisunNa",
+            HardcodedPhy.SUNOFDMo2_NA: "wisunNa",
+            HardcodedPhy.SUNOFDMo3MCS16_NA: "wisunNa",
+            HardcodedPhy.SUNOFDMo4MCS26_NA: "wisunNa",
         }
 
     def get(self, config: HardcodedPhy):
@@ -213,14 +247,19 @@ class ConfigDatabase:
         else:
             raise Exception("%s is an unsupported device in this test" % (self.target_device))
 
-    def get_power_levels(self, config: HardcodedPhy, high_power: bool = False):
+    def get_power_levels(self, config: HardcodedPhy, table_select: str = "Standard"):
         if "CC1308" in self.target_device:
             # Power table export not supported for Tyr
             return None
         elif "CC1407" in self.target_device:
-            if high_power:
+            if table_select == "High":
                 if self.mapping_hugin[config] in self.powerLevelsHigh:
                     return self.powerLevelsHigh[self.mapping_hugin[config]]
+                else:
+                    return None
+            elif table_select == "HighOfdm":
+                if self.mapping_hugin[config] in self.powerLevelsHighOfdm:
+                    return self.powerLevelsHighOfdm[self.mapping_hugin[config]]
                 else:
                     return None
             else:

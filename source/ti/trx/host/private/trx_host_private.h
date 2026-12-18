@@ -82,7 +82,7 @@ extern "C" {
 #define MAX_CONFIG_DATA_CHUNK_NOT_ALIGNED  (SPI_TRANSPORT_MAX_TLEN - sizeof(TRX_Request_ConfigStore))
 
 /** Maximum number of SPI Blocks allocated for TX operations */
-#define MAX_HOST_TX_SPIBLOCKS (12U)
+#define MAX_HOST_TX_SPIBLOCKS (6U)
 
 /** Maximum number of SPI Blocks on the TRX */
 #define MAX_TRX_SPIBLOCKS (0x0FU)

@@ -59,7 +59,7 @@
 #include <ti/trx/TRX.h>
 #include <ti/trx/host/trx_host.h>
 #include <ti/trx/host/private/trx_host_private.h>
-#include <ti/trx/host//handlers/trx_host_handlers.h>
+#include <ti/trx/host/handlers/trx_host_handlers.h>
 #include <ti/trx/host/utility/utils.h>
 #include <ti/trx/host/utility/list/list.h>
 #include <ti/trx/host/hal/platform_util.h>
@@ -93,7 +93,7 @@
 static void csDeassertCb(uintptr_t arg);
 
 /**
- * @brief Callback from the SPI Transport module to the TR Host module
+ * @brief Callback from the SPI Transport module to the TRX Host module
  *
  * @note Calling context: HWI, SWI
  *
@@ -113,6 +113,15 @@ static void transportCb(SPI_Transport_Container *pTxSpiContainer,
  *  @return Pointer to the pending RF operation, NULL if empty.
  */
 static SPI_Transport_Container *getNextSpiContainer(uintptr_t arg);
+
+/**
+ * @brief Get the length of a TRX_Request_CommandStore on the wire: the common
+ *        fields plus only the parameters used by its cmd_id
+ *
+ * @param pCmdStore Pointer to the command to be stored
+ * @return Number of bytes to send, never more than sizeof(TRX_Request_CommandStore)
+ */
+static uint8_t getCmdStoreLen(const TRX_Request_CommandStore *pCmdStore);
 
 static TRX_Host_Status processStream(TRX_Host_Handle handle, TRX_Host_Stream *pStream,
                                     uint8_t *pData, uint16_t len);
@@ -277,6 +286,25 @@ static SPI_Transport_Container *getNextSpiContainer(uintptr_t arg)
     return(nextTxSpiBlock);
 }
 
+static uint8_t getCmdStoreLen(const TRX_Request_CommandStore *pCmdStore)
+{
+    size_t paramsLen;
+    switch(pCmdStore->cmd_id)
+    {
+        case TRX_RadioCommand_Transmit:     paramsLen = sizeof(pCmdStore->params.tx);     break;
+        case TRX_RadioCommand_Receive:      paramsLen = sizeof(pCmdStore->params.rx);     break;
+        case TRX_RadioCommand_CarrierSense: paramsLen = sizeof(pCmdStore->params.cs);     break;
+        case TRX_RadioCommand_TransmitTest: paramsLen = sizeof(pCmdStore->params.txTest); break;
+        case TRX_RadioCommand_ReceiveTest:  paramsLen = sizeof(pCmdStore->params.rxTest); break;
+        case TRX_RadioCommand_DualReceive:  paramsLen = sizeof(pCmdStore->params.dualRx); break;
+        case TRX_RadioCommand_ExtTransmit:  paramsLen = sizeof(pCmdStore->params.extTx);  break;
+        case TRX_RadioCommand_ExtReceive:   paramsLen = sizeof(pCmdStore->params.extRx);  break;
+        // Unknown cmd_id: send the full struct and let the TRX reject it
+        default:                            paramsLen = sizeof(pCmdStore->params);        break;
+    }
+    return((uint8_t)(offsetof(TRX_Request_CommandStore, params) + paramsLen));
+}
+
 /**
  * @brief Perfrom the operations needed by ::TRX_Host_storeStream after 
  * resolving the streamStore a stream on the TRX via one or more
@@ -294,15 +322,11 @@ static TRX_Host_Status processStream(TRX_Host_Handle handle, TRX_Host_Stream *pS
     TRX_Host_Status status;
     uint16_t lenToSend ;
     uint8_t numTransactions;
-    if (Stream_Retention_Flush_Streaming == pStream->retention)
+    if ((Stream_Retention_Flush_Streaming == pStream->retention) ||
+        (Stream_Retention_Flush_Streaming_Continuous == pStream->retention && pStream->type == TRX_Stream_Tx_Start))
     {
-        /* Start by at most 2 SPI blocks */
-        lenToSend = (len < (MAX_STREAM_DATA_CHUNK * 2)) ? len : (MAX_STREAM_DATA_CHUNK * 2);
-    }
-    else if (Stream_Retention_Flush_Streaming_Continuous == pStream->retention && pStream->type == TRX_Stream_Tx_Start)
-    {
-        /* Start by at most 3 SPI blocks */
-        lenToSend = (len < (MAX_STREAM_DATA_CHUNK * 3)) ? len : (MAX_STREAM_DATA_CHUNK * 3);
+        /* Start by at most 4 SPI blocks */
+        lenToSend = (len < (MAX_STREAM_DATA_CHUNK * 4)) ? len : (MAX_STREAM_DATA_CHUNK * 4);
     }
     else
     {
@@ -641,13 +665,15 @@ TRX_Host_Status TRX_Host_storeCmds(TRX_Host_Handle handle,
     }
     while(i < numCmds)
     {
+        TRX_Request_CommandStore *pCmdStore = &(pCmdStores[i]);
+        uint8_t cmdStoreLen = getCmdStoreLen(pCmdStore);
+
         while(NULL == pSpiContainer)
         {
-            pSpiContainer = getSpiContainer(handle, sizeof(TRX_Request_CommandStore));
+            pSpiContainer = getSpiContainer(handle, cmdStoreLen);
         }
 
-        TRX_Request_CommandStore *pCmdStore = &(pCmdStores[i]);
-        TRX_Request_CommandStore *pCmdStoreSpiBlock = (TRX_Request_CommandStore *)getNextEmptyRequest(pSpiContainer, sizeof(TRX_Request_CommandStore));
+        TRX_Request_CommandStore *pCmdStoreSpiBlock = (TRX_Request_CommandStore *)getNextEmptyRequest(pSpiContainer, cmdStoreLen);
         if(NULL == pCmdStoreSpiBlock)
         {
             // Out of space in the current SPI block. Send it to  the TRX
@@ -656,8 +682,8 @@ TRX_Host_Status TRX_Host_storeCmds(TRX_Host_Handle handle,
         }
         else
         {
-            Log_printf(LogModule_TRX_HOST_CORE_RF, Log_WARNING, "RF: Creating TRX_Request_CommandStore for cmd in slot: %d", pCmdStore->slot);
-            Log_printf(LogModule_TRX_HOST_CORE_RF, Log_WARNING, "RF: with callback: %d", callback);
+            Log_printf(LogModule_TRX_HOST_CORE_RF, Log_VERBOSE, "RF: Creating TRX_Request_CommandStore for cmd in slot: %d", pCmdStore->slot);
+            Log_printf(LogModule_TRX_HOST_CORE_RF, Log_VERBOSE, "RF: with callback: %d", callback);
             TRX_Host_Cmd *pCmd = registerCommand(handle, pCmdStore, callback, subscribedEvents);
             if(NULL == pCmd)
             {
@@ -665,9 +691,9 @@ TRX_Host_Status TRX_Host_storeCmds(TRX_Host_Handle handle,
                 goto endStoreCmds;
             }
 
-            // Move the cmd into the spiblock
-            (void)memcpy(pCmdStoreSpiBlock, pCmdStore, sizeof(TRX_Request_CommandStore));
-            pCmdStoreSpiBlock->header.len = sizeof(TRX_Request_CommandStore);
+            // Copy exactly the space reserved in the spiblock; the rest of the params union is not sent
+            (void)memcpy(pCmdStoreSpiBlock, pCmdStore, cmdStoreLen);
+            pCmdStoreSpiBlock->header.len = cmdStoreLen;
             pCmdStoreSpiBlock->header.request = Req_CMD_STORE;
 
             SPI_Transport_Last_Status_Map *pMap = getEmptyLastStatusMap(handle);
@@ -943,6 +969,21 @@ endPersistConfig:
     return(status);
 }
 
+TRX_Host_Status TRX_Host_getConfigReference(TRX_Host_Handle handle, uint8_t id, uint32_t *reference)
+{
+    TRX_Host_Config *pConfig = resolveConfig(handle, id);
+    if(NULL == pConfig)
+    {
+        return TRX_Host_Invalid_Id;
+    }
+
+    if(NULL != reference)
+    {
+        *reference = pConfig->reference;
+    }
+    return TRX_Host_Success;
+}
+
 TRX_Host_Status TRX_Host_startTimeSync(TRX_Host_Handle handle, TRX_Host_Callback callback)
 {
     TRX_Host_Status status = TRX_Host_Success;
@@ -1202,6 +1243,10 @@ TRX_Host_Status TRX_Host_utilWakeTrx(TRX_Host_Handle handle)
         pSpiContainer = getSpiContainer(handle, 0U);
     }
 
+    // TRX expects a 0U after shutdown?
+    handle->tid_ack = 0U;
+    handle->tid_tx = 0U;
+
     // Send an empty transaction to wake up the TRX
     prepAndSendTransaction(handle, pSpiContainer);
     pSpiContainer = NULL;
@@ -1301,7 +1346,7 @@ endSetRfMode:
     return(status);
 }
 
-TRX_Host_Status TRX_Host_utilDioSetup(TRX_Host_Handle handle, TRX_DioConfig dioConfig, TRX_Host_Callback callback)
+TRX_Host_Status TRX_Host_utilDioSetup(TRX_Host_Handle handle, const TRX_DioConfig *dioConfig, TRX_Host_Callback callback)
 {
     TRX_Host_Status status = TRX_Host_Success;
     SPI_Transport_Container *pSpiContainer = NULL;
@@ -1317,7 +1362,7 @@ TRX_Host_Status TRX_Host_utilDioSetup(TRX_Host_Handle handle, TRX_DioConfig dioC
     TRX_Request_DioSetup *dioSetupSpiBlock = (TRX_Request_DioSetup *)getNextEmptyRequest(pSpiContainer, sizeof(TRX_Request_DioSetup));
     dioSetupSpiBlock->header.len = sizeof(TRX_Request_DioSetup);
     dioSetupSpiBlock->header.request = Req_DIO_SETUP;
-    dioSetupSpiBlock->dioConfig = dioConfig;
+    dioSetupSpiBlock->dioConfig = *dioConfig;
 
     SPI_Transport_Last_Status_Map *pMap = getEmptyLastStatusMap(handle);
     if(NULL == pMap)
@@ -1344,7 +1389,7 @@ endDioSetup:
 }
 
 TRX_Host_Status TRX_Host_storeDeviceConfig(TRX_Host_Handle handle,
-                                           TRX_DeviceConfigData data,
+                                           const TRX_DeviceConfigData *data,
                                            TRX_Host_Callback callback)
 {
     TRX_Host_Status status = TRX_Host_Success;
@@ -1361,7 +1406,7 @@ TRX_Host_Status TRX_Host_storeDeviceConfig(TRX_Host_Handle handle,
     TRX_Request_DeviceConfigStore *storeSpiBlock = (TRX_Request_DeviceConfigStore *)getNextEmptyRequest(pSpiContainer, sizeof(TRX_Request_DeviceConfigStore));
     storeSpiBlock->header.len = sizeof(TRX_Request_DeviceConfigStore);
     storeSpiBlock->header.request = Req_DEVICE_CONFIG_STORE;
-    storeSpiBlock->data = data;
+    storeSpiBlock->data = *data;
 
     SPI_Transport_Last_Status_Map *pMap = getEmptyLastStatusMap(handle);
     if(NULL == pMap)
@@ -1605,4 +1650,11 @@ endFlushStream:
     }
 
     return(status);
+}
+
+/* Compute the CRC16 of a given buffer, re-using the CRC routine already in place for SPI */
+uint16_t TRX_Host_computeCRC16(const uint8_t *pBuffer,
+                               uint16_t length)
+{
+    return Plat_Util_computeCRC(pBuffer, length);
 }

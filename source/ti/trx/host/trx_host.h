@@ -95,15 +95,15 @@ extern "C" {
  *  @{
  */
 /** The Maximum Number of configurations available on TRX */
-#define TRX_MAX_CONFIGURATIONS    (15U)
+#define TRX_MAX_CONFIGURATIONS    (16U)
 /** @} */
 
-/** @anchor TRX_MAX_CONFIGURATIONS
- *  @name Maximum Number of Configurations
+/** @anchor TRX_MAX_STREAMS
+ *  @name Maximum Number of Streams
  *  @{
  */
-/** The Maximum Number of configurations available on TRX */
-#define TRX_MAX_STREAMS           (15U)
+/** The Maximum Number of streams available to be used on TRX */
+#define TRX_MAX_STREAMS           (16U)
 /** @} */
 
 /** @anchor TRX_POWER
@@ -384,6 +384,10 @@ extern TRX_Host_Status TRX_Host_storeStream(TRX_Host_Handle handle, uint8_t id,
  * @param id The unique identifier of the config; must be the same as for ::TRX_Host_storeStream
  * @param pData Pointer to a buffer containing the stream data
  * @param len The length of the data
+ * @param endStream true if this is the final segment of the continuous stream. The
+ *                  last ::TRX_Request_StreamStore is then sent with md = 0 to end the
+ *                  stream. false if more data will follow in another call to
+ *                  ::TRX_Host_continueStream (all requests are sent with md = 1).
  * @return TRX_Host_Status indicating success or failure of starting to send the
  *         ::TRX_Request_StreamStore requests
  */
@@ -524,6 +528,18 @@ extern TRX_Host_Status TRX_Host_ping(TRX_Host_Handle handle, uint8_t pingData,
  *         ::TRX_Request_ConfigPersist request
  */
 extern TRX_Host_Status TRX_Host_persistConfig(TRX_Host_Handle handle, uint8_t id);
+
+/**
+ * @brief Get the reference value of a configuration from the TRX's current configurations
+ *
+ * @note Calling context: Task
+ *
+ * @param handle Handle to the TRX Host driver
+ * @param id The unique identifier of the config within range [0, TRX_MAX_CONFIGURATIONS)
+ * @param reference Pointer to store the retrieved reference value (NULL if not needed)
+ * @return TRX_Host_Status indicating success or failure of accessing the config with the given id
+ */
+extern TRX_Host_Status TRX_Host_getConfigReference(TRX_Host_Handle handle, uint8_t id, uint32_t *reference);
 
 /**
  * @brief Start time synchronization with the TRX via a
@@ -675,6 +691,7 @@ extern TRX_Host_Status TRX_Host_eraseNv(TRX_Host_Handle handle, TRX_Host_Callbac
  * @note Calling context: Task
  *
  * @param handle Handle to the TRX Host driver
+ * @param rfMode The RF mode to set on the TRX. See ::TRX_RfMode for valid choices
  * @param callback The callback to execute any when the
  *                 ::TRX_EventSetRfModeComplete event is observed
  * @return TRX_Host_Status indicating success or failure of starting to send the
@@ -695,15 +712,15 @@ extern TRX_Host_Status TRX_Host_utilSetRfMode(TRX_Host_Handle handle, TRX_RfMode
  * @note Calling context: Task
  *
  * @param handle Handle to the TRX Host driver
- * @param dioConfig Configurations for the different DIOs avialable on the TRX
+ * @param dioConfig Pointer to configuration for the different DIOs available on the TRX
  * @param callback The callback to execute when the
  *                 ::TRX_EventDioSetupComplete event is observed
  * @return TRX_Host_Status indicating success or failure of starting to send the
  *         ::TRX_Host_utilDioSetup request
  */
 extern TRX_Host_Status TRX_Host_utilDioSetup(TRX_Host_Handle handle,
-                                            TRX_DioConfig dioConfig,
-                                            TRX_Host_Callback callback);
+                                             const TRX_DioConfig *dioConfig,
+                                             TRX_Host_Callback callback);
 
 
 /**
@@ -762,14 +779,14 @@ extern TRX_Host_Status TRX_Host_utilShutdown(TRX_Host_Handle handle,
  * @note Calling context: Task
  *
  * @param handle Handle to the TRX Host driver
- * @param data The device configuration to store on the TRX
+ * @param data Pointer to the device configuration to store on the TRX
  * @param callback The callback to execute when the
  *                 ::TRX_EventDeviceConfigStoreComplete event is observed
  * @return TRX_Host_Status indicating success or failure of starting to send the
  *         ::TRX_Request_DeviceConfigStore request
  */
 extern TRX_Host_Status TRX_Host_storeDeviceConfig(TRX_Host_Handle handle,
-                                                  TRX_DeviceConfigData data,
+                                                  const TRX_DeviceConfigData *data,
                                                   TRX_Host_Callback callback);
 
 /**
@@ -818,6 +835,16 @@ extern TRX_Host_Status TRX_Host_persistDeviceConfig(TRX_Host_Handle handle,
  */
 extern TRX_Host_Status TRX_Host_getDeviceConfig(TRX_Host_Handle handle,
                                                 TRX_Host_Callback callback);
+
+/**
+ * @brief Compute the CRC16 of a given buffer.
+ *
+ * @param pBuffer Pointer to the buffer for which the CRC16 is to be computed
+ * @param length Length of the buffer in bytes
+ * @return Computed CRC16 value
+ */
+extern uint16_t TRX_Host_computeCRC16(const uint8_t *pBuffer,
+                                             uint16_t length);
 
 //*****************************************************************************
 //

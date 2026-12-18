@@ -375,7 +375,7 @@ static void transactionCompleteCb(uint8_t *pTransmitBuf, uint16_t transmitBufLen
 
         // Processing an event may start a new SPI transaction so it's done
         // before the cb's to take advantage of the time when the SPI bus is busy
-        Log_printf(LogModule_TRX_HOST_CORE_SPI, Log_WARNING, "SPI: Transaction complete calling PNE");
+        Log_printf(LogModule_TRX_HOST_CORE_SPI, Log_VERBOSE, "SPI: Transaction complete calling PNE");
         processNextEvent(handle);
 
         // Call user cb
@@ -457,6 +457,15 @@ static void processNextEvent(SPI_Transport_Handle handle)
 
             uint8_t *trxTxSpiBlock = (0U != pTransaction->txLen) ? (uint8_t *)&(pTransaction->txSPIBlock->trxSpiBlock) : NULL;
 
+            // Zero-pad TX up to the RX length so the same bytes
+            // go on the wire as a single transfer.
+            uint8_t txLen = pTransaction->txLen;
+            if((0U != txLen) && (pTransaction->firstRxLen > txLen))
+            {
+                (void)memset(&trxTxSpiBlock[txLen], 0U, pTransaction->firstRxLen - txLen);
+                txLen = pTransaction->firstRxLen;
+            }
+
             // Asert the CS line before starting a brand new transaction
             Plat_SPI_Status spiStatus = Plat_SPI_assertCs(handle->platSPIHandle);
 
@@ -473,13 +482,13 @@ static void processNextEvent(SPI_Transport_Handle handle)
             SPI_TRANSPORT_SET_INT_NOT_ASSERTED(handle);
             SPI_TRANSPORT_SET_ACTIVE(handle);
             Log_printf(LogModule_TRX_HOST_CORE_SPI, Log_VERBOSE, "SPI: Starting SPI transaction with params 0x%x, %d, 0x%x, %d",
-                trxTxSpiBlock, handle->currentTransaction.txLen,
+                trxTxSpiBlock, txLen,
                 (uint8_t *)&(handle->currentTransaction.rxSPIBlock->trxSpiBlock),
                 handle->currentTransaction.firstRxLen);
             // Start the transaction
             spiStatus = Plat_SPI_startTransaction(handle->platSPIHandle,
                 trxTxSpiBlock,
-                handle->currentTransaction.txLen,
+                txLen,
                 (uint8_t *)&(handle->currentTransaction.rxSPIBlock->trxSpiBlock),
                 handle->currentTransaction.firstRxLen
             );

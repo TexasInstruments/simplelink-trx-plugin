@@ -65,12 +65,13 @@ uint8_t extractPhyIndex(uint8_t phyIndex, uint8_t region, uint8_t *payload)
     {
         uint8_t i;
         uint16_t optionMask = RADIO_NO_PHY;
-        TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
+        const TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
         for(i = 0; i < map->numEntries; i++)
         {
-            if(mdrByte == map->mappingTable[i].mdrByte)
+            const TRX_WisunMdrMapping_Entry *entry = (const TRX_WisunMdrMapping_Entry *)&map->mappingTable[i];
+            if(mdrByte == entry->mdrByte)
             {
-                optionMask = map->mappingTable[i].optionMask;
+                optionMask = entry->optionMask;
                 break;
             }
         }
@@ -109,14 +110,15 @@ uint8_t extractPhyIndex(uint8_t phyIndex, uint8_t region, uint8_t *payload)
 uint8_t getMappingTableIdx(uint8_t region, uint8_t modem, uint16_t optionMask)
 {
     uint8_t i;
-    TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
+    const TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;    
     for(i = 0; i < map->numEntries; i++)
     {
         // Find modem table of payload tx cmd
-        if(map->mappingTable[i].modem == modem)
+        const TRX_WisunMdrMapping_Entry *entry = (const TRX_WisunMdrMapping_Entry *)&map->mappingTable[i];
+        if(entry->modem == modem)
         {
             // Find optionmask value within modem table and return index in mapping table
-            if(map->mappingTable[i].optionMask == optionMask)
+            if(entry->optionMask == optionMask)
             {
                 break;
             }
@@ -125,18 +127,23 @@ uint8_t getMappingTableIdx(uint8_t region, uint8_t modem, uint16_t optionMask)
     return (i);
 }
 
-const uint32_t* getDeltaConfig(uint8_t region, uint8_t phyIndex)
+const uint32_t* getDeltaConfig(uint8_t region, uint8_t phyIndex, uint32_t *hash)
 {
     uint8_t modem = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].modem;
     uint16_t optionMask = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].optionMask;
     uint8_t idx = getMappingTableIdx(region, modem, optionMask);
     const uint32_t *deltaConfig = NULL;
-    if(idx < PhySettings_Trx_supportedMdrPhys.mappingTable->numEntries)
+    const TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
+    if(idx < map->numEntries)
     {
-        TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
-        uint8_t chanPlanIdIdx = map->mappingTable[idx].channelPlanIdIdx;
+        const TRX_WisunMdrMapping_Entry *entry = (const TRX_WisunMdrMapping_Entry *)&map->mappingTable[idx];
+        uint8_t chanPlanIdIdx = entry->channelPlanIdIdx;
         uint16_t chanPlanId = PhySettings_Trx_supportedMdrRegions[region].getChannelPlanId(chanPlanIdIdx);
         deltaConfig = PhySettings_Trx_supportedMdrRegions[region].getDeltaTable(chanPlanId);
+        if (hash != NULL)
+        {
+            *hash = PhySettings_Trx_supportedMdrRegions[region].getDeltaTableHash(chanPlanId);
+        }
     }
     return (deltaConfig);
 }
@@ -147,10 +154,11 @@ int16_t getDeltaBaseIndex(uint8_t region, uint8_t phyIndex, uint32_t frequency)
     uint8_t modem = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].modem;
     uint16_t optionMask = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].optionMask;
     uint8_t idx = getMappingTableIdx(region, modem, optionMask);
-    if(idx < PhySettings_Trx_supportedMdrPhys.mappingTable->numEntries)
+    const TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
+    if(idx < map->numEntries)
     {
-        TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
-        uint8_t chanPlanIdIdx = map->mappingTable[idx].channelPlanIdIdx;
+        const TRX_WisunMdrMapping_Entry *entry = (const TRX_WisunMdrMapping_Entry *)&map->mappingTable[idx];
+        uint8_t chanPlanIdIdx = entry->channelPlanIdIdx;
         uint16_t chanPlanId = PhySettings_Trx_supportedMdrRegions[region].getChannelPlanId(chanPlanIdIdx);
         int16_t channel = PhySettings_Trx_supportedMdrRegions[region].getChannelFromFreq(chanPlanId, frequency);
         baseIdx = PhySettings_Trx_supportedMdrRegions[region].getBaseIndex(chanPlanId, channel);
@@ -161,20 +169,16 @@ int16_t getDeltaBaseIndex(uint8_t region, uint8_t phyIndex, uint32_t frequency)
 
 void composeMdrCs(TRX_Request_CommandStore *cmd, uint8_t region, uint8_t phyIndex)
 {
-    // Calculating the proper CS Timeout to submit per command:
-    // Timeout = Settling + RSSI Discarding + RSSI Window Settling
-    uint32_t settling = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].csSettlingTimeUs;
-    // RSSI Discarding = 6 Samples * (Time per Sample)
-    uint32_t rssiDiscarding = 6 * PhySettings_Trx_supportedMdrPhys.phys[phyIndex].csSamplePeriodUs;
-
-    cmd->params.cs.timeout = settling + rssiDiscarding;
-
+    // RSSI-only CS that returns as soon as a busy/idle decision is made.
+    // The Fast exit condition ignores the timeout, so no PHY-specific timing is needed.
     cmd->params.cs.mode = TRX_CarrierSense_Mode_Energy;
     cmd->params.cs.rssi_override = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].csRSSIOverridePerRegion[region];
     cmd->params.cs.rssi_window = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].csWindowSamplesPerRegion[region];
     cmd->params.cs.rssi_count = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].csCountSamplesPerRegion[region];
-    cmd->params.cs.exit_condition = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].csExitCondPerRegion[region];
-    cmd->params.cs.timeout += PhySettings_Trx_supportedMdrPhys.phys[phyIndex].csTimeoutUsPerRegion[region];
+    cmd->params.cs.corr_window = 0U;
+    cmd->params.cs.corr_count = 0U;
+    cmd->params.cs.exit_condition = TRX_CarrierSense_ExitCondition_Fast;
+    cmd->params.cs.timeout = 0U;
 }
 
 int composeMdrPpdu(TRX_Request_CommandStore *tx, TRX_Request_CommandStore *mdrTx, uint8_t *payload, uint8_t region, uint8_t phyIndex, uint8_t phyIndex2)
@@ -188,10 +192,10 @@ int composeMdrPpdu(TRX_Request_CommandStore *tx, TRX_Request_CommandStore *mdrTx
         ((TRX_PayloadHeader_SunFSK *)payload)->mode_switch = 1U; // 1U = Mode switch Enabled
         ((TRX_PayloadHeader_SunFSK *)payload)->fcs_mode = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].header.fsk.fcs_mode; // 0U = CRC32; 1U = CRC16
         ((TRX_PayloadHeader_SunFSK *)payload)->whitening = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].header.fsk.whitening; // 1U = Whitening enabled
-        //TODO: update this when defaultWisunMdrMappingTable is generated by RfStudio
         uint8_t i = getMappingTableIdx(region, mdrTx->params.tx.modem, mdrTx->params.tx.phy0.option_mask);
-        TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
-        uint16_t phyId = map->mappingTable[i].mdrByte;
+        const TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
+        const TRX_WisunMdrMapping_Entry *entry = (const TRX_WisunMdrMapping_Entry *)&map->mappingTable[i];
+        uint16_t phyId = entry->mdrByte;
         uint16_t rate = 0;
         if(TRX_RadioCommand_Modem_OFDM == mdrTx->params.tx.modem)
         {
@@ -264,11 +268,12 @@ uint32_t getFrequencyFromChannel(uint8_t region, uint8_t phyIndex, int16_t chann
     uint8_t modem = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].modem;
     uint16_t optionMask = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].optionMask;
     uint8_t idx = getMappingTableIdx(region, modem, optionMask);
+    const TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
 
-    if(idx < PhySettings_Trx_supportedMdrPhys.mappingTable->numEntries)
+    if(idx < map->numEntries)
     {
-        TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
-        uint8_t chanPlanIdIdx = map->mappingTable[idx].channelPlanIdIdx;
+        const TRX_WisunMdrMapping_Entry *entry = (const TRX_WisunMdrMapping_Entry *)&map->mappingTable[idx];
+        uint8_t chanPlanIdIdx = entry->channelPlanIdIdx;
         uint16_t chanPlanId = PhySettings_Trx_supportedMdrRegions[region].getChannelPlanId(chanPlanIdIdx);      
         freq = PhySettings_Trx_supportedMdrRegions[region].getFreqFromChan(chanPlanId, channel);
     }
@@ -282,11 +287,12 @@ uint32_t getNextDeltaFrequency(uint8_t region, uint8_t phyIndex, uint32_t freque
     uint8_t modem = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].modem;
     uint16_t optionMask = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].optionMask;
     uint8_t idx = getMappingTableIdx(region, modem, optionMask);
+    const TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
 
-    if(idx < PhySettings_Trx_supportedMdrPhys.mappingTable->numEntries)
+    if(idx < map->numEntries)
     {
-        TRX_WisunMdrMappingTable *map = PhySettings_Trx_supportedMdrPhys.mappingTable;
-        uint8_t chanPlanIdIdx = map->mappingTable[idx].channelPlanIdIdx;
+        const TRX_WisunMdrMapping_Entry *entry = (const TRX_WisunMdrMapping_Entry *)&map->mappingTable[idx];
+        uint8_t chanPlanIdIdx = entry->channelPlanIdIdx;
         uint16_t chanPlanId = PhySettings_Trx_supportedMdrRegions[region].getChannelPlanId(chanPlanIdIdx);
         uint16_t minChan = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].minChannel;
         uint16_t maxChan = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].maxChannel;

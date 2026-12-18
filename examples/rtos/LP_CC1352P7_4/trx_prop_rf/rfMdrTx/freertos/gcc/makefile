@@ -21,7 +21,7 @@ ifeq ($(VERBOSE), 1)
   V :=
 endif
 
-OBJECTS = rfMdrTx.obj source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_wisun.obj source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_2gfsk50kbps.obj source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_2gfsk9p6kbps.obj source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_2gfsk38p4kbps.obj source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_general_purpose_gfsk.obj source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_2gfsk50kbps_lp.obj source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_sunoqpsk.obj source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_ofdmlr_8p33ksps.obj source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_ofdmlr_16p67ksps.obj source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_ofdmlr_66p67ksps.obj source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_xlr_20ksps.obj source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_dualrx_sun_oqpsk_2gfsk38p4kbps.obj source_ti_trx_wisun_wisun_delta_tables_NA.obj source_ti_trx_wisun_wisun_delta_tables_EU1.obj source_ti_trx_wisun_wisun_delta_tables_JP.obj source_ti_trx_wisun_wisun_delta_tables_BZ.obj source_ti_trx_host_hal_platform_spi.obj source_ti_trx_host_hal_platform_util.obj freertos_main_freertos.obj syscall_stubs.obj $(patsubst %.c,%.obj,$(notdir $(SYSCFG_C_FILES)))
+OBJECTS = rfMdrTx.obj rfconfig_BP_CC140XP_X_FE_rcl_settings_wisun.obj rfconfig_BP_CC140XP_X_FE_rcl_settings_wisun_eu.obj rfconfig_BP_CC140XP_X_FE_rcl_settings_wisun_na.obj rfconfig_BP_CC140XP_X_FE_rcl_settings_wisun_bz.obj wisun_wisun_delta_tables_NA.obj wisun_wisun_delta_tables_EU1.obj wisun_wisun_delta_tables_JP.obj wisun_wisun_delta_tables_BZ.obj source_ti_trx_host_hal_platform_spi.obj source_ti_trx_host_hal_platform_util.obj freertos_main_freertos.obj syscall_stubs.obj $(patsubst %.c,%.obj,$(notdir $(SYSCFG_C_FILES)))
 
 NAME = rfMdrTx
 
@@ -115,67 +115,35 @@ rfMdrTx.obj: ../../rfMdrTx.c $(SYSCFG_H_FILES)
 	@ echo Building $@
 	$(V) $(CC) $(CFLAGS) $< -c -o $@
 
-source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_wisun.obj: ../../source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_wisun.c $(SYSCFG_H_FILES)
+rfconfig_BP_CC140XP_X_FE_rcl_settings_wisun.obj: ../../rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun.c $(SYSCFG_H_FILES)
 	@ echo Building $@
 	$(V) $(CC) $(CFLAGS) $< -c -o $@
 
-source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_2gfsk50kbps.obj: ../../source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_2gfsk50kbps.c $(SYSCFG_H_FILES)
+rfconfig_BP_CC140XP_X_FE_rcl_settings_wisun_eu.obj: ../../rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_eu.c $(SYSCFG_H_FILES)
 	@ echo Building $@
 	$(V) $(CC) $(CFLAGS) $< -c -o $@
 
-source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_2gfsk9p6kbps.obj: ../../source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_2gfsk9p6kbps.c $(SYSCFG_H_FILES)
+rfconfig_BP_CC140XP_X_FE_rcl_settings_wisun_na.obj: ../../rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_na.c $(SYSCFG_H_FILES)
 	@ echo Building $@
 	$(V) $(CC) $(CFLAGS) $< -c -o $@
 
-source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_2gfsk38p4kbps.obj: ../../source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_2gfsk38p4kbps.c $(SYSCFG_H_FILES)
+rfconfig_BP_CC140XP_X_FE_rcl_settings_wisun_bz.obj: ../../rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_bz.c $(SYSCFG_H_FILES)
 	@ echo Building $@
 	$(V) $(CC) $(CFLAGS) $< -c -o $@
 
-source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_general_purpose_gfsk.obj: ../../source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_general_purpose_gfsk.c $(SYSCFG_H_FILES)
+wisun_wisun_delta_tables_NA.obj: ../../wisun/wisun_delta_tables_NA.c $(SYSCFG_H_FILES)
 	@ echo Building $@
 	$(V) $(CC) $(CFLAGS) $< -c -o $@
 
-source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_2gfsk50kbps_lp.obj: ../../source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_2gfsk50kbps_lp.c $(SYSCFG_H_FILES)
+wisun_wisun_delta_tables_EU1.obj: ../../wisun/wisun_delta_tables_EU1.c $(SYSCFG_H_FILES)
 	@ echo Building $@
 	$(V) $(CC) $(CFLAGS) $< -c -o $@
 
-source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_sunoqpsk.obj: ../../source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_sunoqpsk.c $(SYSCFG_H_FILES)
+wisun_wisun_delta_tables_JP.obj: ../../wisun/wisun_delta_tables_JP.c $(SYSCFG_H_FILES)
 	@ echo Building $@
 	$(V) $(CC) $(CFLAGS) $< -c -o $@
 
-source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_ofdmlr_8p33ksps.obj: ../../source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_ofdmlr_8p33ksps.c $(SYSCFG_H_FILES)
-	@ echo Building $@
-	$(V) $(CC) $(CFLAGS) $< -c -o $@
-
-source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_ofdmlr_16p67ksps.obj: ../../source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_ofdmlr_16p67ksps.c $(SYSCFG_H_FILES)
-	@ echo Building $@
-	$(V) $(CC) $(CFLAGS) $< -c -o $@
-
-source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_ofdmlr_66p67ksps.obj: ../../source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_ofdmlr_66p67ksps.c $(SYSCFG_H_FILES)
-	@ echo Building $@
-	$(V) $(CC) $(CFLAGS) $< -c -o $@
-
-source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_xlr_20ksps.obj: ../../source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_xlr_20ksps.c $(SYSCFG_H_FILES)
-	@ echo Building $@
-	$(V) $(CC) $(CFLAGS) $< -c -o $@
-
-source_ti_trx_rfconfig_BP_EM_CC1407P_SE_rcl_settings_dualrx_sun_oqpsk_2gfsk38p4kbps.obj: ../../source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_dualrx_sun_oqpsk_2gfsk38p4kbps.c $(SYSCFG_H_FILES)
-	@ echo Building $@
-	$(V) $(CC) $(CFLAGS) $< -c -o $@
-
-source_ti_trx_wisun_wisun_delta_tables_NA.obj: ../../source/ti/trx/wisun/wisun_delta_tables_NA.c $(SYSCFG_H_FILES)
-	@ echo Building $@
-	$(V) $(CC) $(CFLAGS) $< -c -o $@
-
-source_ti_trx_wisun_wisun_delta_tables_EU1.obj: ../../source/ti/trx/wisun/wisun_delta_tables_EU1.c $(SYSCFG_H_FILES)
-	@ echo Building $@
-	$(V) $(CC) $(CFLAGS) $< -c -o $@
-
-source_ti_trx_wisun_wisun_delta_tables_JP.obj: ../../source/ti/trx/wisun/wisun_delta_tables_JP.c $(SYSCFG_H_FILES)
-	@ echo Building $@
-	$(V) $(CC) $(CFLAGS) $< -c -o $@
-
-source_ti_trx_wisun_wisun_delta_tables_BZ.obj: ../../source/ti/trx/wisun/wisun_delta_tables_BZ.c $(SYSCFG_H_FILES)
+wisun_wisun_delta_tables_BZ.obj: ../../wisun/wisun_delta_tables_BZ.c $(SYSCFG_H_FILES)
 	@ echo Building $@
 	$(V) $(CC) $(CFLAGS) $< -c -o $@
 

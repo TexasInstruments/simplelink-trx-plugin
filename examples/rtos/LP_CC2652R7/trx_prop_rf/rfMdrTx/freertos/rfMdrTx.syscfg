@@ -69,20 +69,6 @@ else
 
 LED_R.$name = "CONFIG_GPIO_RLED"; // Descriptive name for the LED_G GPIO
 
-/* ======== Left Button ======== */
-var GPIO = scripting.addModule("/ti/drivers/GPIO");  // Add a GPIO module for use by buttons
-var BUTTON_L = GPIO.addInstance();                      // Add an a GPIO module instance for BUTTON_L
-
-/* if a BUTTON0 component exists, assign it to the BUTTON_L instance */
-if (system.deviceData.board && system.deviceData.board.components.BUTTON0) {
-    BUTTON_L.$hardware = system.deviceData.board.components.BUTTON0;
-}
-
-BUTTON_L.mode = "Input";                              // Change the GPIO to Input mode
-BUTTON_L.$name = "CONFIG_GPIO_BTN1";                  // Descriptive name for the BUTTON_L GPIO
-BUTTON_L.pull = "Pull Up";                            // Use Pull up resistor
-BUTTON_L.interruptTrigger = "Falling Edge";           // GPIO Interrupt Trigger
-
 /* ======== Device ======== */
 var device = scripting.addModule("ti/devices/CCFG");
 const ccfgSettings = system.getScript("/ti/common/lprf_ccfg_settings.js").ccfgSettings;

@@ -42,7 +42,6 @@
 /***** Includes *****/
 
 /* Standard C Libraries */
-#include <unistd.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
@@ -83,12 +82,6 @@
 /* ID of the PHY configuration on the TRX. Can be anything in the range 1, TRX_MAX_CONFIGURATIONS inclusive */
 #define RF_CONFIG_ID     (1U)
 
-/* Reference of the Front End (FE) configuration on the TRX. Can be any 32-bit value */
-#define FE_CONFIG_REFERENCE (0xFEFEFEFE)
-
-/* Reference of the PHY configuration on the TRX. Can be any 32-bit value */
-#define RF_CONFIG_REFERENCE (0xF000000D)
-
 /***** Prototypes *****/
 
 static void generalCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
@@ -100,24 +93,29 @@ static void configCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
 static void storeDeviceConfigCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
                            TRX_Request *request, uint64_t events, uintptr_t arg);
 
-static void receiveCallback(TRX_Host_Handle handle, uintptr_t pCmdStoreOrData,
-                            TRX_Request *request, uint64_t events, uintptr_t arg);
+static void rxCallback(TRX_Host_Handle handle, uintptr_t pCmdStoreOrData,
+                       TRX_Request *request, uint64_t events, uintptr_t arg);
 
 /***** Variable declarations *****/
 
 /* Semaphore signaling configurations were submitted to the TRX */
-SemaphoreP_Handle configurationSem;
+SemaphoreP_Handle configSem;
 
-/* Semaphore signaling a complete command store to the TRX */
+/* Semaphore signaling device configuration store was completed on the TRX */
+SemaphoreP_Handle deviceConfigStoreCompleteSem;
+
+/* Semaphore signaling a completed command store on the TRX */
 SemaphoreP_Handle cmdStoreCompleteSem;
 
+/* Semaphore signaling the RX command ended with an RX error (e.g. CRC error) and must be resubmitted */
+SemaphoreP_Handle rxRestartSem;
+
 /* LRF register configurations */
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_dualrx_sun_oqpsk_2gfsk38p4kbps.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_dualrx_sun_oqpsk_2gfsk38p4kbps_hash.h"
 #define RF_CONFIG_SIZE (LRF_mainRegConfig_dualrxSunOqpsk2gfsk38p4kbps_byteCount)
 #define RF_CONFIG_PTR  ((uint8_t *)LRF_mainRegConfig_dualrxSunOqpsk2gfsk38p4kbps)
 #define FE_CONFIG_SIZE (LRF_frontendRegConfig_dualrxSunOqpsk2gfsk38p4kbps_byteCount)
 #define FE_CONFIG_PTR  ((uint8_t *)LRF_frontendRegConfig_dualrxSunOqpsk2gfsk38p4kbps)
-
 
 /* Handle to the RF driver object */
 TRX_Host_Handle trxHostHandle;
@@ -133,18 +131,48 @@ uint32_t cntRxPackets = 0;
 
 /******* Callbacks *******/
 
+/**
+ * @brief General callback for handling asynchronous TRX events
+ *
+ * This callback is registered during TRX_Host_open() and is invoked for general/error
+ * events that don't map to a specific user-initiated command.
+ *
+ * @note The infinite loops below are placeholders for error recovery logic.
+ *       The error handling recommendations are provided in the comments.
+ */
 static void generalCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
                             TRX_Request *request, uint64_t events, uintptr_t arg)
 {
-    /* If this loops, a typical application should post a semaphore and
-     * call TRX_Host_eraseNv() */
-    while(events & TRX_EventNvCorrupt);
+    /*
+     * Non-volatile memory on the TRX is corrupted.
+     * Recovery: Erase NV (TRX_Host_eraseNv()) and reconfigure the TRX from scratch.
+     */
+    if(events & TRX_EventNvCorrupt)
+    {
+        while(1);
+    }
 
-    /* If this loops, a typical application should post a semaphore and
-     * call TRX_Host_close(), then re-initialize the TRX */
-    while(events & TRX_EventTransportError);
+    /*
+     * This is a critical error indicating the SPI link is broken.
+     * Recovery: Close the driver (TRX_Host_close), reset the TRX hardware (by toggling its reset pin),
+     * then re-open the driver (TRX_Host_open) and reconfigure the TRX from scratch.
+     */
+    if(events & TRX_EventTransportError)
+    {
+        while(1);
+    }
 }
 
+/**
+ * @brief Callback for handling all TRX configuration steps before reception
+ *
+ * This callback is registered when submitting configuration commands to the TRX.
+ * It is re-used for NV erase (TRX_Host_eraseNv), configuration store (TRX_Host_storeConfig)
+ * and configuration persist (TRX_Host_persistConfig)
+ *
+ * @note The infinite loops below are placeholders for error recovery logic.
+ *       The error handling recommendations are provided in the comments.
+ */
 static void configCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
                            TRX_Request *request, uint64_t events, uintptr_t arg)
 {
@@ -152,58 +180,128 @@ static void configCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
     if(TRX_EventLastStatusError & events)
     {
         /* An error occurred during configuration store/erase/persist operation.
-         * This should not happen in normal operation. Possible causes:
-         * - Invalid configuration data
-         * - Communication error with TRX
-         * - TRX internal error
-         *
-         * In a typical application, you would handle this by logging the error
-         * and potentially retrying the operation or notifying the user.
+         * This should not happen in normal operation. Some possible causes are listed below.
          */
-        while(1);
+        TRX_Request_LastStatus *pLastStatus = (TRX_Request_LastStatus *)request;
+
+        if (pLastStatus->status == TRX_STATUS_INVALID_PARAM)
+        {
+            /* Recovery:
+             * For store, check that the configuration data is valid.
+             * For persist, make sure the configuration is stored before persisting.
+             */
+            while(1);
+        }
+        else if (pLastStatus->status == TRX_STATUS_INVALID_STATE)
+        {
+            /* There was no available slot to store/persist the configuration.
+             * Recovery:
+             * For store, you can persist existing configurations to free up space.
+             * For persist, you can erase NV to free up space.
+             */
+            while(1);
+        }
     }
 
     if(TRX_EventNvEraseComplete & events)
     {
-        SemaphoreP_post(configurationSem);
+        /* From calling TRX_Host_eraseNv */
+        SemaphoreP_post(configSem);
     }
 
     if(TRX_EventConfigStoreComplete & events)
     {
-        SemaphoreP_post(configurationSem);
+        /* From calling TRX_Host_storeConfig */
+        SemaphoreP_post(configSem);
     }
 
     if(TRX_EventConfigPersistComplete & events)
     {
-        SemaphoreP_post(configurationSem);
+        /* From calling TRX_Host_persistConfig */
+        SemaphoreP_post(configSem);
     }
 }
+
+/**
+ * @brief Callback for handling device configuration (TRX_Host_storeDeviceConfig) completion on the TRX.
+ *        For dual protocol, the RF mode is set to TRX_RfMode_PropFSKPeakAGC
+ *
+ * This callback is registered when submitting a TRX_Request_DeviceConfigStore request to the TRX using TRX_Host_storeDeviceConfig.
+ *
+ * @note The infinite loops below are placeholders for error recovery logic.
+ *       The error handling recommendations are provided in the comments.
+ */
 static void storeDeviceConfigCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
                            TRX_Request *request, uint64_t events, uintptr_t arg)
 {
-    /* Handle status error event - occurs when RF mode set operation fails */
+    /* Handle status error event - occurs when the device configuration store fails */
     if(TRX_EventLastStatusError & events)
     {
-        /* An error occurred when setting the RF mode.
-         * This should not happen in normal operation. Possible causes:
-         * - Invalid RF mode parameter
-         * - TRX not ready for mode change
-         *
-         * In a typical application, you would handle this by logging the error
-         * and potentially retrying the operation.
-         */
-        while(1);
+        /* An error occurred when storing the device configuration. */
+        TRX_Request_LastStatus *pLastStatus = (TRX_Request_LastStatus *)request;
+
+        if (pLastStatus->status == TRX_STATUS_INVALID_PARAM)
+        {
+            /* Invalid device configuration parameter was provided.
+             * Recovery: Check the TRX_DeviceConfigData fields (DIO, clock, power mode, RF mode).
+             */
+            while(1);
+        }
+        else if (pLastStatus->status == TRX_STATUS_INVALID_STATE)
+        {
+            /* TRX is not ready for a configuration change - radio command is running.
+             * Recovery: Stop the running command, then retry the device configuration store.
+             */
+            while(1);
+        }
     }
 
     if(TRX_EventDeviceConfigStoreComplete & events)
     {
-        SemaphoreP_post(configurationSem);
+        SemaphoreP_post(deviceConfigStoreCompleteSem);
+    }
+    if(TRX_EventDeviceConfigPersistComplete & events)
+    {
+        SemaphoreP_post(deviceConfigStoreCompleteSem);
     }
 }
 
-static void receiveCallback(TRX_Host_Handle handle, uintptr_t pCmdStoreOrData,
-                            TRX_Request *request, uint64_t events, uintptr_t arg)
+/**
+ * @brief Callback for handling various events generated due to the dual RX command
+ *
+ * This callback is registered when storing the command (TRX_Host_storeCmds) or when registering the RX stream.
+ *
+ * @note The infinite loops below are placeholders for error recovery logic.
+ *       The error handling recommendations are provided in the comments.
+ */
+static void rxCallback(TRX_Host_Handle handle, uintptr_t pCmdStoreOrData,
+                       TRX_Request *request, uint64_t events, uintptr_t arg)
 {
+    /* Handle status error event - occurs when an operation fails */
+    if(TRX_EventLastStatusError & events)
+    {
+        /* An error occurred during command or stream operation. */
+        TRX_Request_LastStatus *pLastStatus = (TRX_Request_LastStatus *)request;
+
+        if (pLastStatus->status == TRX_STATUS_INVALID_PARAM)
+        {
+           /* Causes for the error:
+            *   Invalid slot provided. The slot might be out of range.
+            *   Invalid dual RX parameters.
+            * Recovery: Check the slot and command parameters being used are valid.
+            */
+            while(1);
+        }
+        else if (pLastStatus->status == TRX_STATUS_INVALID_STATE)
+        {
+            /* Causes for the error:
+             * Another command is running in the slot.
+             * Recovery: Stop the running command or use another slot.
+             */
+            while(1);
+        }
+    }
+
     /* Handle command status event - occurs when RX command finishes */
     if(TRX_EventCmdStatus & events)
     {
@@ -211,13 +309,23 @@ static void receiveCallback(TRX_Host_Handle handle, uintptr_t pCmdStoreOrData,
         TRX_CommandStatus cmdStatus = pCmdStatusRequest->status;
 
         /* Check if the command finished successfully or with an error */
-        if(TRX_CommandStatus_Finished != cmdStatus)
+        /* RxErr means the received packet failed e.g. the CRC check. This is expected
+         * (bit errors, collisions, stray packets from other systems) and must not halt RX.
+         * If no further command is chained, the RX command has ended: wake up the main
+         * thread so it can submit RX again. */
+        if(TRX_CommandStatus_RxErr == cmdStatus)
+        {
+            if(TRX_EventFinalCmdStatus & events)
+            {
+                SemaphoreP_post(rxRestartSem);
+            }
+        }
+        else if(TRX_CommandStatus_Finished != cmdStatus)
         {
             /* RX command exited unexpectedly. Possible reasons:
              * - TRX_CommandStatus_GracefulStopTimeout: RX timeout occurred
              * - TRX_CommandStatus_GracefulStopApi: Stopped via API call
              * - TRX_CommandStatus_HardStopApi: Hard stopped via API
-             * - TRX_CommandStatus_RxErr: RX error occurred
              * - TRX_CommandStatus_Error_RxBufferCorruption: Buffer corruption
              * - TRX_CommandStatus_Error_RxFifo: FIFO error
              *
@@ -228,7 +336,7 @@ static void receiveCallback(TRX_Host_Handle handle, uintptr_t pCmdStoreOrData,
         }
     }
 
-    /* Handle command store complete event - occurs when command is stored on TRX */
+    /* Handle command store complete event - occurs when command is stored on TRX (TRX_Host_storeCmds)*/
     if(TRX_EventCmdStoreComplete & events)
     {
         /* Signal that storing the command is complete */
@@ -245,7 +353,6 @@ static void receiveCallback(TRX_Host_Handle handle, uintptr_t pCmdStoreOrData,
          * In a typical application, you would log this error and potentially
          * discard the packet or resize the buffer dynamically.
          */
-
         while(1);
     }
 
@@ -314,12 +421,22 @@ void *mainThread(void *arg0)
     /* Initialize the configuration semaphore */
     SemaphoreP_Params semParamsConfig;
     SemaphoreP_Params_init(&semParamsConfig);
-    configurationSem = SemaphoreP_create(0, &semParamsConfig);
+    configSem = SemaphoreP_create(0, &semParamsConfig);
 
     /* Initialize the command store complete semaphore */
-    SemaphoreP_Params semParamsCmdStore;
-    SemaphoreP_Params_init(&semParamsCmdStore);
-    cmdStoreCompleteSem = SemaphoreP_create(0, &semParamsCmdStore);
+    SemaphoreP_Params semParamsCmdStoreComplete;
+    SemaphoreP_Params_init(&semParamsCmdStoreComplete);
+    cmdStoreCompleteSem = SemaphoreP_create(0, &semParamsCmdStoreComplete);
+
+    /* Initialize the RX restart semaphore */
+    SemaphoreP_Params semParamsRxRestart;
+    SemaphoreP_Params_init(&semParamsRxRestart);
+    rxRestartSem = SemaphoreP_create(0, &semParamsRxRestart);
+
+    /* Initialize the device configuration store complete semaphore */
+    SemaphoreP_Params semParamsDeviceConfigStoreComplete;
+    SemaphoreP_Params_init(&semParamsDeviceConfigStoreComplete);
+    deviceConfigStoreCompleteSem = SemaphoreP_create(0, &semParamsDeviceConfigStoreComplete);
 
     /* Init the RF driver */
     TRX_Host_Params params = {
@@ -327,64 +444,97 @@ void *mainThread(void *arg0)
         .generalCb = generalCallback,
         .arg = (uintptr_t)NULL
     };
-    // Reset TRX by toggling the reset pin
-    GPIO_setConfig(TRX_RESET, GPIO_CFG_OUTPUT | GPIO_CFG_OUT_STR_HIGH | GPIO_CFG_OUT_HIGH);
-    GPIO_write(TRX_RESET, 0);
-    usleep(100); // keep reset low for 100us (empirically found)
-    GPIO_write(TRX_RESET, 1);
-    usleep(100); // wait for 100us after releasing reset
 
     trxHostHandle = TRX_Host_open(&params);
 
     TRX_Host_Status status;
 
-    status = TRX_Host_eraseNv(trxHostHandle, configCallback);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configurationSem, SemaphoreP_WAIT_FOREVER);
-
     TRX_DeviceConfigData deviceConfig = {
         .dioConfig = {
             .dio0 = DIO0_UNCHANGED,
-            .dio2 = DIO2_HIGH_PA,        // Must not be changed when using the boosterpack
-            .dio3 = DIO3_LOW_PA_AND_LNA, // Must not be changed when using the boosterpack
+            .dio2 = DIO2_HIGH_PA,        // Must not be changed when using the BP_CC140XP_X_FE boosterpack
+            .dio3 = DIO3_LOW_PA_AND_LNA, // Must not be changed when using the BP_CC140XP_X_FE boosterpack
             .dio4 = DIO4_UNCHANGED,
             .dio5 = DIO5_UNCHANGED,
             .dio6 = DIO6_UNCHANGED,
             .dio7 = DIO7_UNCHANGED,
         },
         .clockConfig = TRX_ClockConfig_XOSC,
+        .voltageConfig = TRX_VoltageConfig_DCDC,
+        .reserved = 0U,
         .powerMode = {
             .dwellTimeUs = 0U,
-            .powerPolicy = (TRX_PowerPolicy)0,
+            .powerPolicy = TRX_PowerPolicy_StandbyDisallow,
+            .flashPolicy = TRX_FlashPolicy_DisableInIdle,
+            .reserved = 0U,
         },
         .rfMode = TRX_RfMode_PropFSKPeakAGC,
+        .clockSettings = {
+            .q1Cap = 0x23U,
+            .q2Cap = 0x23U,
+            .xtalIref = 5U,
+            .tcxoType = TRX_TcxoType_ClippedSine,
+            .tcxoWaitDelay = 125U,     // Units of 16 us
+            .reserved = 0U,
+        },
     };
-    status = TRX_Host_storeDeviceConfig(trxHostHandle, deviceConfig, storeDeviceConfigCallback);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configurationSem, SemaphoreP_WAIT_FOREVER);
+    /* Calculate a hash over the device config and use in combination with the frontend config hash to see if the 
+       either of those configs has changed. An alternative is to read the device config stored in the TRX, but the method of a 
+       hash is presumably faster since it does not include SPI communication. */
+    uint16_t deviceConfigHash = TRX_Host_computeCRC16((uint8_t *)&deviceConfig, sizeof(deviceConfig));
 
-    /* Load the front end configuration */
-    status = TRX_Host_storeConfig(trxHostHandle, TRX_CONFIG_ID_FRONTEND, FE_CONFIG_PTR, FE_CONFIG_SIZE,
-                                  FE_CONFIG_REFERENCE, true, configCallback, TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configurationSem, SemaphoreP_WAIT_FOREVER);
-#ifdef TRX_CC1407
-    status = TRX_Host_persistConfig(trxHostHandle, TRX_CONFIG_ID_FRONTEND);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configurationSem, SemaphoreP_WAIT_FOREVER);
-#endif
+    /* Check if the config is present */
+    uint32_t refFrontend;
+    uint32_t refConfig;
+    bool loadConfig = true;
+    if (TRX_Host_getConfigReference(trxHostHandle, TRX_CONFIG_ID_FRONTEND, &refFrontend) == TRX_Host_Success &&
+        TRX_Host_getConfigReference(trxHostHandle, RF_CONFIG_ID, &refConfig) == TRX_Host_Success)
+    {
+        if (refFrontend == (LRF_frontendRegConfig_dualrxSunOqpsk2gfsk38p4kbps_HASH ^ deviceConfigHash) &&
+            refConfig == LRF_mainRegConfig_dualrxSunOqpsk2gfsk38p4kbps_HASH)
+        {
+            /* Correct config is already present in the right slots - no need to update NV memory */
+            loadConfig = false;
+        }
+    }
+    /* Load the config only if not present. This ensures minimal startup time and avoids doing unnecessary erase cycles on the NV memory */
+    if (loadConfig)
+    {
+        status = TRX_Host_eraseNv(trxHostHandle, configCallback);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
 
-    /* Load the phy configuration */
-    status = TRX_Host_storeConfig(trxHostHandle, RF_CONFIG_ID,
-                                  RF_CONFIG_PTR, RF_CONFIG_SIZE,
-                                  RF_CONFIG_REFERENCE, false, configCallback,
-                                  TRX_EventConfigStoreComplete|TRX_EventConfigPersistComplete);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configurationSem, SemaphoreP_WAIT_FOREVER);
+        /* Load the device configuration into the TRX */
+        status = TRX_Host_storeDeviceConfig(trxHostHandle, &deviceConfig, storeDeviceConfigCallback);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(deviceConfigStoreCompleteSem, SemaphoreP_WAIT_FOREVER);
 
-    status = TRX_Host_persistConfig(trxHostHandle, RF_CONFIG_ID);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configurationSem, SemaphoreP_WAIT_FOREVER);
+        /* Persist the device config */
+        status = TRX_Host_persistDeviceConfig(trxHostHandle, false, storeDeviceConfigCallback);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(deviceConfigStoreCompleteSem, SemaphoreP_WAIT_FOREVER);
+
+        /* Load the front end configuration */
+        status = TRX_Host_storeConfig(trxHostHandle, TRX_CONFIG_ID_FRONTEND, FE_CONFIG_PTR, FE_CONFIG_SIZE,
+                                      (LRF_frontendRegConfig_dualrxSunOqpsk2gfsk38p4kbps_HASH ^ deviceConfigHash), true, configCallback, TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+        status = TRX_Host_persistConfig(trxHostHandle, TRX_CONFIG_ID_FRONTEND);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+
+        /* Load the phy configuration */
+        status = TRX_Host_storeConfig(trxHostHandle, RF_CONFIG_ID,
+                                      RF_CONFIG_PTR, RF_CONFIG_SIZE,
+                                      LRF_mainRegConfig_dualrxSunOqpsk2gfsk38p4kbps_HASH, false, configCallback,
+                                      TRX_EventConfigStoreComplete|TRX_EventConfigPersistComplete);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+
+        status = TRX_Host_persistConfig(trxHostHandle, RF_CONFIG_ID);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+    }
 
     /* Create a Dual Rx command */
     cmdDualRx.slot = RX_CMD_SLOT;
@@ -408,16 +558,22 @@ void *mainThread(void *arg0)
 
     /* Register the RX buffer for received data */
     status = TRX_Host_registerRxStream(trxHostHandle, RX_STREAM_ID, rxBuffer,
-                                       sizeof(rxBuffer), receiveCallback,
+                                       sizeof(rxBuffer), rxCallback,
                                        TRX_EventFinalStreamStoreReceived);
     while(TRX_Host_Success != status);
 
     /* Store the RX command on the TRX and issue it to the radio */
-    status = TRX_Host_storeCmds(trxHostHandle, &cmdDualRx, 1U, &cmdDualRx, receiveCallback,
-                                TRX_EventCmdStatus|TRX_EventCmdStoreComplete|TRX_EventCmdSubmitComplete);
+    status = TRX_Host_storeCmds(trxHostHandle, &cmdDualRx, 1U, &cmdDualRx, rxCallback,
+                                TRX_EventCmdStatus|TRX_EventFinalCmdStatus|TRX_EventCmdStoreComplete|TRX_EventCmdSubmitComplete);
     while(TRX_Host_Success != status);
     SemaphoreP_pend(cmdStoreCompleteSem, SemaphoreP_WAIT_FOREVER);
 
     /* RX will repeat forever */
-    while (1){};
+    while (1)
+    {
+        /* Resubmit RX if it ended because of an RX error (e.g. CRC error) */
+        SemaphoreP_pend(rxRestartSem, SemaphoreP_WAIT_FOREVER);
+        status = TRX_Host_submitCmd(trxHostHandle, RX_CMD_SLOT);
+        while(TRX_Host_Success != status);
+    }
 }

@@ -1,7 +1,7 @@
 {
     "name": "simplelink_trx_plugin",
     "displayName": "simplelink_trx_plugin",
-    "version": "1.00.00.53",
+    "version": "1.00.00.67",
     "documentationPath": "../docs",
     "includePaths": [
         "../source"

@@ -45,6 +45,7 @@ from typing import (
     Optional,
     Sequence,
     Tuple,
+    Type,
     TypeVar,
     Union,
     get_args,
@@ -189,6 +190,24 @@ def from_dict(
     return cls(**cast_dict)  # type:ignore
 
 
+class LenientMapping(Mapping):
+    """Mapping that passes unknown raw values through instead of raising."""
+
+    def _decode(self, obj, context, path):
+        return self.decmapping.get(obj, int(obj))
+
+    def _encode(self, obj, context, path):
+        return self.encmapping.get(obj, int(obj))
+
+
+def enum_name(enum_cls: Type[enum.IntEnum], value: int) -> str:
+    """Return the enum member name for value, or '0xXX (Unknown)' if it has none."""
+    try:
+        return enum_cls(int(value)).name
+    except ValueError:
+        return f"0x{int(value):02X} (Unknown)"
+
+
 class BaseRequest:
     id: int
 
@@ -261,23 +280,45 @@ class HardcodedPhy(enum.Enum):
     LoraSF7_125kbps = 18
     PROPFSK50kbps = 19
     PROPOOK4_8kbps = 20
-    SUNOQPSK = 21
-    XLR_20Ksps_Dss2 = 22
-    XLR_20Ksps_Dss4 = 23
-    XLR_20Ksps_Dss8 = 24
-    WMBus_Tmode_3of6Encoding = 25
-    WMBus_Smode_ManchesterEncoding = 26
-    Wmbus_Cmode_M2O_FFB = 27
-    Wmbus_Cmode_O2M_FFB = 28
-    Wmbus_Cmode_M2O_FFA = 29
-    Wmbus_Cmode_O2M_FFA = 30
-    PROPFSK9p6kbps = 31
-    PROPFSK38p4kbps = 32
-    PROPFSK50kbps_LowPower = 33
-    PROPFSK50kbps_GeneralPurpose = 34
-    DUALRX_SUNOQPSK_PROPFSK38p4kbps = 35
-    DUALRX_SUNOQPSK_PROPFSK50kbps = 36
-    DUALRX_SUNOFDM_O3_PROPFSK50kbps = 37
+    PROPOOK16p384kbps_manchester = 21
+    SUNOQPSK = 22
+    XLR_20Ksps_Dss2 = 23
+    XLR_20Ksps_Dss4 = 24
+    XLR_20Ksps_Dss8 = 25
+    WMBus_Tmode_3of6Encoding = 26
+    WMBus_Smode_ManchesterEncoding = 27
+    Wmbus_Cmode_M2O_FFB = 28
+    Wmbus_Cmode_O2M_FFB = 29
+    Wmbus_Cmode_M2O_FFA = 30
+    Wmbus_Cmode_O2M_FFA = 31
+    PROPFSK9p6kbps = 32
+    PROPFSK38p4kbps = 33
+    PROPFSK50kbps_LowPower = 34
+    PROPFSK50kbps_GeneralPurpose = 35
+    PROPFSK1000kbps = 36
+    DUALRX_SUNOQPSK_PROPFSK38p4kbps = 37
+    DUALRX_SUNOQPSK_PROPFSK50kbps = 38
+    DUALRX_SUNOFDM_O3_PROPFSK50kbps = 39
+    OMS_TX_10kbps = 40
+    OMS_TX_125kbps = 41
+    SIGFOX_TX_100bps = 42
+    SIGFOX_TX_600bps = 43
+    # Regional Wi-SUN PHYs, only holding the mandatory PHY modes of the region
+    SUNFSK1b_BZ = 44
+    SUNFSK3_BZ = 45
+    SUNOFDMo2_BZ = 46
+    SUNOFDMo3MCS16_BZ = 47
+    SUNOFDMo4MCS26_BZ = 48
+    SUNFSK1a_EU = 49
+    SUNOFDMo4MCS26_EU = 50
+    SUNFSK2b_JP = 51
+    SUNOFDMo3MCS16_JP = 52
+    SUNOFDMo4MCS26_JP = 53
+    SUNFSK1b_NA = 54
+    SUNFSK3_NA = 55
+    SUNOFDMo2_NA = 56
+    SUNOFDMo3MCS16_NA = 57
+    SUNOFDMo4MCS26_NA = 58
 
     def set_device(device: str):
         global DEVICE_PHY_GROUP
@@ -357,7 +398,11 @@ class HardcodedPhy(enum.Enum):
                 return PhySelector(3, 0x0000)
             elif self == HardcodedPhy.PROPFSK50kbps_GeneralPurpose:
                 return PhySelector(3, 0x0000)
+            elif self == HardcodedPhy.PROPFSK1000kbps:
+                return PhySelector(3, 0x0000)
             elif self == HardcodedPhy.PROPOOK4_8kbps:
+                return PhySelector(4, 0x0001)
+            elif self == HardcodedPhy.PROPOOK16p384kbps_manchester:
                 return PhySelector(4, 0x0001)
             elif self == HardcodedPhy.SUNOQPSK:
                 return PhySelector(5, 0x0000)
@@ -372,19 +417,62 @@ class HardcodedPhy(enum.Enum):
             elif self == HardcodedPhy.WMBus_Smode_ManchesterEncoding:
                 return PhySelector(7, 0x0001)
             elif self == HardcodedPhy.Wmbus_Cmode_M2O_FFA:
-                return PhySelector(7, 0x0002)
-            elif self == HardcodedPhy.Wmbus_Cmode_M2O_FFB:
-                return PhySelector(7, 0x0004)
-            elif self == HardcodedPhy.Wmbus_Cmode_O2M_FFA:
                 return PhySelector(7, 0x0008)
-            elif self == HardcodedPhy.Wmbus_Cmode_O2M_FFB:
+            elif self == HardcodedPhy.Wmbus_Cmode_M2O_FFB:
                 return PhySelector(7, 0x0010)
+            elif self == HardcodedPhy.Wmbus_Cmode_O2M_FFA:
+                return PhySelector(7, 0x0002)
+            elif self == HardcodedPhy.Wmbus_Cmode_O2M_FFB:
+                return PhySelector(7, 0x0004)
+            # The Dual-RX PHYs share one slot, they are never used at the same time
             elif self == HardcodedPhy.DUALRX_SUNOQPSK_PROPFSK38p4kbps:
                 return PhySelector(8, 0x0000)
             elif self == HardcodedPhy.DUALRX_SUNOQPSK_PROPFSK50kbps:
-                return PhySelector(9, 0x0000)
+                return PhySelector(8, 0x0000)
             elif self == HardcodedPhy.DUALRX_SUNOFDM_O3_PROPFSK50kbps:
+                return PhySelector(8, 0x0000)
+            # The TX-only PHYs share one slot, they are never used at the same time
+            elif self == HardcodedPhy.OMS_TX_10kbps:
                 return PhySelector(10, 0x0000)
+            elif self == HardcodedPhy.OMS_TX_125kbps:
+                return PhySelector(10, 0x0001)
+            elif self == HardcodedPhy.SIGFOX_TX_100bps:
+                return PhySelector(10, 0x0003)
+            elif self == HardcodedPhy.SIGFOX_TX_600bps:
+                return PhySelector(10, 0x0001)
+            # Regional Wi-SUN PHYs.
+            # Each region has its own slot so all of them can be persisted to NV at once for the MDR benchmarks.
+            # Slot 9 is left to the MDR delta frequency tables and slot 13 to tests writing raw configs.
+            elif self == HardcodedPhy.SUNFSK1b_BZ:
+                return PhySelector(11, 0x0000)
+            elif self == HardcodedPhy.SUNFSK3_BZ:
+                return PhySelector(11, 0x0001)
+            elif self == HardcodedPhy.SUNOFDMo2_BZ:
+                return PhySelector(11, 0x0004)
+            elif self == HardcodedPhy.SUNOFDMo3MCS16_BZ:
+                return PhySelector(11, 0x0008)
+            elif self == HardcodedPhy.SUNOFDMo4MCS26_BZ:
+                return PhySelector(11, 0x0010)
+            elif self == HardcodedPhy.SUNFSK1a_EU:
+                return PhySelector(12, 0x0000)
+            elif self == HardcodedPhy.SUNOFDMo4MCS26_EU:
+                return PhySelector(12, 0x0001)
+            elif self == HardcodedPhy.SUNFSK2b_JP:
+                return PhySelector(14, 0x0000)
+            elif self == HardcodedPhy.SUNOFDMo3MCS16_JP:
+                return PhySelector(14, 0x0004)
+            elif self == HardcodedPhy.SUNOFDMo4MCS26_JP:
+                return PhySelector(14, 0x0008)
+            elif self == HardcodedPhy.SUNFSK1b_NA:
+                return PhySelector(15, 0x0000)
+            elif self == HardcodedPhy.SUNFSK3_NA:
+                return PhySelector(15, 0x0001)
+            elif self == HardcodedPhy.SUNOFDMo2_NA:
+                return PhySelector(15, 0x0004)
+            elif self == HardcodedPhy.SUNOFDMo3MCS16_NA:
+                return PhySelector(15, 0x0008)
+            elif self == HardcodedPhy.SUNOFDMo4MCS26_NA:
+                return PhySelector(15, 0x0010)
             else:
                 raise Exception("%s is an unsupported PHY on %s" % (self, DEVICE_PHY_GROUP))
 
@@ -397,9 +485,9 @@ class HardcodedPhy(enum.Enum):
 # Essentially we force a cast between the two types via this otherwise useless lookup
 # See https://github.com/construct/construct/issues/844#issuecomment-595061012
 ERequest_ = Enum(Int8ul, Request)
-ERequest = Mapping(ERequest_, {Request(k): v for k, v in ERequest_.decmapping.items()})
+ERequest = LenientMapping(ERequest_, {Request(k): v for k, v in ERequest_.decmapping.items()})
 ERequest7bit_ = Enum(BitsInteger(7), Request)
-ERequest7bit = Mapping(
+ERequest7bit = LenientMapping(
     ERequest7bit_,
     defaultdict(lambda x: str(x), {Request(k): v for k, v in ERequest7bit_.decmapping.items()}),  # type:ignore
 )
@@ -415,7 +503,7 @@ class RequestStatus(enum.IntEnum):
 
 
 ERequestStatus_ = Enum(Nibble, RequestStatus)
-ERequestStatus = Mapping(ERequestStatus_, {RequestStatus(k): v for k, v in ERequestStatus_.decmapping.items()})
+ERequestStatus = LenientMapping(ERequestStatus_, {RequestStatus(k): v for k, v in ERequestStatus_.decmapping.items()})
 
 
 class TransportErrorType(enum.IntEnum):
@@ -426,28 +514,24 @@ class TransportErrorType(enum.IntEnum):
 
 
 ETransportErrorType_ = Enum(BitsInteger(8), TransportErrorType)
-ETransportErrorType = Mapping(
+ETransportErrorType = LenientMapping(
     ETransportErrorType_, {TransportErrorType(k): v for k, v in ETransportErrorType_.decmapping.items()}
 )
 
 
 class CommandStatusCode(enum.IntEnum):
-    Idle = 0x00  # Command is not yet run. This state is mandatory when submitting.
-    Queued = 0x01  # Command is queued, but pending end of previous command
-    Scheduled = 0x02  # Command is scheduled, pending start time.
-    Active = 0x03  # Command is currently running.
-    Suspended = 0x04  # Command is suspended and will resume once the othe running commands have finished
-    Deferred = 0x05  # Command is deferred.
+    Idle = 0x00  # Command is not yet run
+    Scheduled = 0x02  # Command is scheduled, pending start time
+    Active = 0x03  # Command is currently running
     Finished = 0x10  # Command has finished normally
-    ChannelIdle = 0x11  # Channel assessment has finished with channel idle
-    ChannelBusy = 0x12  # Channel assessment has finished with channel busy
-    NoSync = 0x14  # Command timed out waiting for a returned packet from peer device
+    ChannelIdle = 0x11  # CarrierSense command has finished with channel idle
+    ChannelBusy = 0x12  # CarrierSense command has finished with channel busy
     RxErr = 0x15  # Command ended due to errors with the received packet (e.g, CRC errors)
     RejectedStart = 0x16  # Command was rejected start due to scheduling parameters
-    UnexpectedMdrRx = 0x17  # Command ended because an MDR packet was received when we have MDR disabled
+    UnexpectedMdrRx = 0x17  # Command ended because an MDR packet was received when MDR is disabled
     DescheduledApi = 0x31  # Command was descheduled (by API) before starting running in the radio
     DescheduledScheduling = 0x32  # Command was descheduled (by Scheduling) before starting running in the radio
-    GracefulStopTimeout = 0x34  # Command ended because graceful stop time was reached
+    GracefulStopTimeout = 0x34  # Command ended gracefully because the set timeout expired
     GracefulStopApi = 0x35  # Command ended because graceful stop command was sent
     GracefulStopScheduling = 0x36  # Command ended gracefully because another command was scheduled
     HardStopApi = 0x39  # Command ended because hard stop command was sent
@@ -459,19 +543,14 @@ class CommandStatusCode(enum.IntEnum):
     Error_TxBufferCorruption = 0x84  # Command ended because of errors in TX buffer structure
     Error_RxBufferCorruption = 0x85  # Command ended because of errors in RX buffer structure
     Error_StartTooLate = 0x86  # Command ended because start time was in the past
-    Error_TxFifo = 0x87  # Command ended because of underflow of TX FIFO
-    Error_RxFifo = 0x88  # Command ended because of unsupported overflow of RX FIFO (no buffer to store packets)
-    Error_Synth = 0x89  # Command ended because of synth programming error
-    Error_UnknownOp = 0x8A  # Command ended because radio did not recognize command; probably wrong image
+    Error_RxFifo = 0x88  # Command ended because there was unread data from a previous instance of the command
+    Error_Synth = 0x89  # Command ended because of synth programming error or missing clock
+    Error_UnknownOp = 0x8A  # Command ended because of incompatible RF mode or modem
     Error_AlreadySubmitted = 0x8B  # Command not submitted because it was already scheduled or running
 
 
-ECommandStatusCode16_ = Enum(Int16ul, CommandStatusCode)
-ECommandStatusCode16 = Mapping(
-    ECommandStatusCode16_, {CommandStatusCode(k): v for k, v in ECommandStatusCode16_.decmapping.items()}
-)
 ECommandStatusCode8_ = Enum(Int8ul, CommandStatusCode)
-ECommandStatusCode8 = Mapping(
+ECommandStatusCode8 = LenientMapping(
     ECommandStatusCode8_, {CommandStatusCode(k): v for k, v in ECommandStatusCode8_.decmapping.items()}
 )
 
@@ -666,7 +745,7 @@ class LastStatus(BaseRequest):
             self.params = [x for x in self.params.data]  # type:ignore
 
     def __repr__(self):
-        return f"{type(self).__name__}(tid={self.tid:01X}, req={self.req.name}, status={self.status.name}, params={self.params})"
+        return f"{type(self).__name__}(tid={self.tid:01X}, req={enum_name(Request, self.req)}, status={enum_name(RequestStatus, self.status)}, params={self.params})"
 
     def __eq__(self, __o: object) -> bool:
         if not isinstance(__o, self.__class__):
@@ -719,7 +798,7 @@ class TransportError(BaseRequest):
             self.error = TransportErrorType(int(self.error))
 
     def __repr__(self):
-        return f"{type(self).__name__}(error={self.error.name}, tid_ok={self.tid_ok}, tid_error={self.tid_error})"
+        return f"{type(self).__name__}(error={enum_name(TransportErrorType, self.error)}, tid_ok={self.tid_ok}, tid_error={self.tid_error})"
 
 
 class CommandId(enum.IntEnum):
@@ -736,9 +815,7 @@ class CommandId(enum.IntEnum):
 
 
 ECommandId_ = Enum(Int8ul, CommandId)
-ECommandId = Mapping(ECommandId_, {CommandId(k): v for k, v in ECommandId_.decmapping.items()})
-E4BitCommandId_ = Enum(BitsInteger(4), CommandId)
-E4BitCommandId = Mapping(E4BitCommandId_, {CommandId(k): v for k, v in E4BitCommandId_.decmapping.items()})
+ECommandId = LenientMapping(ECommandId_, {CommandId(k): v for k, v in ECommandId_.decmapping.items()})
 
 
 class ConflictPolicy(enum.IntEnum):
@@ -748,7 +825,7 @@ class ConflictPolicy(enum.IntEnum):
 
 
 E2BitConflictPolicy_ = Enum(BitsInteger(2), ConflictPolicy)
-E2BitConflictPolicy = Mapping(
+E2BitConflictPolicy = LenientMapping(
     E2BitConflictPolicy_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -767,7 +844,7 @@ class TriggerType(enum.IntEnum):
 
 
 E5BitTriggerType_ = Enum(BitsInteger(5), TriggerType)
-E5BitTriggerType = Mapping(
+E5BitTriggerType = LenientMapping(
     E5BitTriggerType_,
     defaultdict(lambda x: str(x), {TriggerType(k): v for k, v in E5BitTriggerType_.decmapping.items()}),  # type:ignore
 )
@@ -778,30 +855,23 @@ class ModemMask(enum.IntFlag):
     NONE = 0
     FSK = 1 << 0
     OFDM = 1 << 1
-    LORA = 1 << 2  # CC1308 only
     OQPSK = 1 << 2  # CC140x only
+    LORA = 1 << 2  # CC1308 only
     FSK_OFDM = FSK | OFDM
+    FSK_OQPSK = OQPSK | FSK
+    OFDM_OQPSK = OFDM | OQPSK
+    FSK_OFDM_OQPSK = FSK | OFDM | OQPSK
     OFDM_LORA = OFDM | LORA
     FSK_LORA = FSK | LORA
-    FSK_OQPSK = OQPSK | FSK
     FSK_OFDM_LORA = FSK | OFDM | LORA
 
     def set_device(device: str):
         global DEVICE_PHY_GROUP
         DEVICE_PHY_GROUP = device
 
-    def __str__(self):
-        # Make sure CC140x displays OQPSK, not LORA
-        if DEVICE_PHY_GROUP == "CC140X" and self == ModemMask.OQPSK:
-            return "ModemMask.OQPSK"
-        if DEVICE_PHY_GROUP == "CC140X" and self == ModemMask.OQPSK | ModemMask.FSK:
-            return "ModemMask.FSK_OQPSK"
-        else:
-            return f"ModemMask.{self.name}"
-
 
 E3BitModemMask_ = Enum(BitsInteger(3), ModemMask)
-E3BitModemMask = Mapping(
+E3BitModemMask = LenientMapping(
     E3BitModemMask_,
     defaultdict(lambda x: str(x), {ModemMask(k): v for k, v in E3BitModemMask_.decmapping.items()}),  # type:ignore
 )
@@ -812,10 +882,11 @@ class RXSearchStrategy(enum.IntEnum):
     Energy_Sync = 1
     Preamble_Sync = 2
     Energy_Preamble_Sync = 3
+    Energy_Or_Preamble_Sync = 4
 
 
 E8BitRXSearchStrategy_ = Enum(BitsInteger(8), RXSearchStrategy)
-E8BitRXSearchStrategy = Mapping(
+E8BitRXSearchStrategy = LenientMapping(
     E8BitRXSearchStrategy_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -832,7 +903,7 @@ class TxPa(enum.IntEnum):
 
 
 E1BitTxPa_ = Enum(BitsInteger(1), TxPa)
-E1BitTxPa = Mapping(
+E1BitTxPa = LenientMapping(
     E1BitTxPa_,
     defaultdict(lambda x: str(x), {TxPa(k): v for k, v in E1BitTxPa_.decmapping.items()}),  # type:ignore
 )
@@ -846,7 +917,7 @@ class TxTestMode(enum.IntEnum):
 
 
 E2BitTxTestMode_ = Enum(BitsInteger(2), TxTestMode)
-E2BitTxTestMode = Mapping(
+E2BitTxTestMode = LenientMapping(
     E2BitTxTestMode_,
     defaultdict(lambda x: str(x), {TxTestMode(k): v for k, v in E2BitTxTestMode_.decmapping.items()}),  # type:ignore
 )
@@ -869,7 +940,7 @@ class CSMode(enum.IntEnum):
 
 
 E2BitCSMode_ = Enum(BitsInteger(2), CSMode)
-E2BitCSMode = Mapping(
+E2BitCSMode = LenientMapping(
     E2BitCSMode_,
     defaultdict(lambda x: str(x), {CSMode(k): v for k, v in E2BitCSMode_.decmapping.items()}),  # type:ignore
 )
@@ -882,7 +953,7 @@ class CSExitCondition(enum.IntEnum):
 
 
 E2BitCSExitCondition_ = Enum(BitsInteger(2), CSExitCondition)
-E2BitCSExitCondition = Mapping(
+E2BitCSExitCondition = LenientMapping(
     E2BitCSExitCondition_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -898,7 +969,7 @@ class StatusMatchAction(enum.IntEnum):
 
 
 E2BitStatusMatchAction_ = Enum(BitsInteger(2), StatusMatchAction)
-E2BitStatusMatchAction = Mapping(
+E2BitStatusMatchAction = LenientMapping(
     E2BitStatusMatchAction_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -963,7 +1034,7 @@ SCommandStoreRxPartial = BitStruct(
     "modem" / E3BitModemMask,
     "stream_early" / Flag,  # type:ignore
     "enable_mdr" / Flag,  # type:ignore
-    "discardStatusOnTimeout" / BitsInteger(1),
+    "discard_status_on_timeout" / BitsInteger(1),
     "reserved" / BitsInteger(2),
     "timeout" / Bytewise(Int32ul),
     "search_strategy" / BitsInteger(8),
@@ -990,13 +1061,11 @@ SCommandStoreTxTestPartial = BitStruct(
             TxPa.Low: Struct(
                 "rawValue" / BitsInteger(16, swapped=True),
                 "tempCoeff" / BitsInteger(8),
-                "reserved1" / BitsInteger(8),
+                "reserved" / BitsInteger(8),
             ),
             TxPa.High: Struct(
-                "rawValue" / BitsInteger(32, swapped=True),
+                "rawValue" / BitsInteger(24, swapped=True),
                 "tempCoeff" / BitsInteger(8),
-                "reserved1" / BitsInteger(8),
-                "reserved2" / BitsInteger(8),
             ),
         },
     ),
@@ -1013,7 +1082,7 @@ SCommandStoreRxTestPartial = BitStruct(
     "modem" / E3BitModemMask,
     "stream_early" / Flag,  # type:ignore
     "enable_mdr" / Flag,  # type:ignore
-    "discardStatusOnTimeout" / BitsInteger(1),
+    "discard_status_on_timeout" / BitsInteger(1),
     "discard_packets" / BitsInteger(1),
     "no_sync" / BitsInteger(1),
     "timeout" / Bytewise(Int32ul),
@@ -1031,7 +1100,7 @@ SCommandStoreCSPartial = BitStruct(
     "corr_window" / BitsInteger(4),
     "frequency" / BitsInteger(24, swapped=True, signed=True),  # signed to support delta-frequency (hidden feature)
     "modem" / E3BitModemMask,
-    "discardStatusOnTimeout" / BitsInteger(1),
+    "discard_status_on_timeout" / BitsInteger(1),
     "exit_condition" / E2BitCSExitCondition,
     "mode" / E2BitCSMode,
     "timeout" / Bytewise(Int32ul),
@@ -1049,7 +1118,7 @@ SCommandStoreDualRxPartial = BitStruct(
     "modem" / E3BitModemMask,
     "stream_early" / Flag,  # type:ignore
     "enable_mdr" / Flag,  # type:ignore
-    "discardStatusOnTimeout" / BitsInteger(1),
+    "discard_status_on_timeout" / BitsInteger(1),
     "discard_packets" / BitsInteger(1),
     "no_sync" / BitsInteger(1),
     "timeout" / Bytewise(Int32ul),
@@ -1081,7 +1150,7 @@ SCommandStoreExtRxPartial = BitStruct(
     "modem" / E3BitModemMask,
     "stream_early" / Flag,  # type:ignore
     "enable_mdr" / Flag,  # type:ignore
-    "discardStatusOnTimeout" / BitsInteger(1),
+    "discard_status_on_timeout" / BitsInteger(1),
     "discard_packets" / BitsInteger(1),
     "no_sync" / BitsInteger(1),
     "timeout" / Bytewise(Int32ul),
@@ -1174,10 +1243,14 @@ class TriggerParams:
 
     def __repr__(self):
         parts = []
-        parts.append(f"{self.trigger.name}({self.trigger_param:02d}, {self.conflict_policy.name})")
+        parts.append(
+            f"{enum_name(TriggerType, self.trigger)}({self.trigger_param:02d}, {enum_name(ConflictPolicy, self.conflict_policy)})"
+        )
         parts.append("allowDelay" if self.allow_delay else "noDelay")
         chain_parts = []
-        chain_parts.append(f"{self.chain_trigger.name}({self.chain_trig_param:02d}, {self.chain_conflict_policy.name})")
+        chain_parts.append(
+            f"{enum_name(TriggerType, self.chain_trigger)}({self.chain_trig_param:02d}, {enum_name(ConflictPolicy, self.chain_conflict_policy)})"
+        )
         chain_parts.append("allowDelay" if self.chain_allow_delay else "noDelay")
         return f'Trigger({", ".join(parts)}), ChainTrigger({", ".join(chain_parts)})'
 
@@ -1218,9 +1291,9 @@ class TxParams:
     stream_id: int = 0
     frequency: int = 915000
     reserved: int = 0
-    pa: int = (
-        None
-    )  # type:ignore # Initialize it in __post_init__ in case it's not user-initialized, based on the selected modem
+    pa: Union[
+        TxPa, None
+    ] = None  # Initialize it in __post_init__ in case it's not user-initialized, based on the selected modem
     modem: int = ModemMask.FSK
     power: Union[float, TxPowerSpecial, Dict[str, float]] = 10.0
     power_code: int = field(init=False)
@@ -1243,7 +1316,13 @@ class TxParams:
                 self.pa = TxPa.Low
 
         if isinstance(self.power, dict):
-            power = self.power["High"] if self.pa == TxPa.High else self.power["Low"]
+            if self.pa == TxPa.High:
+                if self.modem == ModemMask.OFDM:
+                    power = self.power["Ofdm"]
+                else:
+                    power = self.power["High"]
+            else:
+                power = self.power["Low"]
             self.power = power
 
         self.power_code = (
@@ -1253,7 +1332,7 @@ class TxParams:
     @classmethod
     def __resolve_child_type(cls, self_dictionary, child):
         if child == "pa":
-            return int
+            return TxPa
         if child == "power":
             if self_dictionary["power_code"] in [x.value for x in TxPowerSpecial]:
                 return TxPowerSpecial
@@ -1273,7 +1352,7 @@ class RxParams:
     reserved: int = 0
     enable_mdr: bool = False
     stream_early: bool = False
-    discardStatusOnTimeout: bool = False
+    discard_status_on_timeout: bool = False
     modem: int = ModemMask.FSK
     timeout: int = 0
     search_strategy: int = 0
@@ -1294,7 +1373,7 @@ class DualRxParams:
     reserved: int = 0
     enable_mdr: bool = False
     stream_early: bool = False
-    discardStatusOnTimeout: bool = False
+    discard_status_on_timeout: bool = False
     modem: int = ModemMask.FSK
     timeout: int = 0
     search_strategy: int = 0
@@ -1340,7 +1419,13 @@ class ExtTxParams:
                 self.pa = TxPa.Low
 
         if isinstance(self.power, dict):
-            power = self.power["High"] if self.pa == TxPa.High else self.power["Low"]
+            if self.pa == TxPa.High:
+                if self.modem == ModemMask.OFDM:
+                    power = self.power["Ofdm"]
+                else:
+                    power = self.power["High"]
+            else:
+                power = self.power["Low"]
             self.power = power
 
         self.power_code = (
@@ -1349,10 +1434,14 @@ class ExtTxParams:
 
     @classmethod
     def __resolve_child_type(cls, self_dictionary, child):
+        if child == "pa":
+            return TxPa
         if child == "power":
             if self_dictionary["power_code"] in [x.value for x in TxPowerSpecial]:
                 return TxPowerSpecial
             return float
+        if child == "fixed_length":
+            return int
 
     def __repr__(self):
         return f"ExtTx({self.frequency}Hz, stream={self.stream_id}, phy=[{self.phy0.config}/{self.phy1.config}/{self.phy2.config}], mdm={self.modem}, pwr={self.power}, fixed_length={self.fixed_length})"
@@ -1371,12 +1460,19 @@ class ExtRxParams:
     discard_packets: int = 0
     stream_early: bool = False
     modem: int = ModemMask.FSK
-    discardStatusOnTimeout: bool = False
+    discard_status_on_timeout: bool = False
     timeout: int = 0
     search_strategy: int = 0
     repeat: int = 0
     fixed_length: Union[int, ExtTXFixedLengthOverride] = ExtTXFixedLengthOverride.UsePHY
     rssi_threshold: Union[int, ExtTXRXRSSIOverride] = ExtTXRXRSSIOverride.UsePHY
+
+    @classmethod
+    def __resolve_child_type(cls, self_dictionary, child):
+        if child == "fixed_length":
+            return int
+        if child == "rssi_threshold":
+            return int
 
     def __repr__(self):
         return f"ExtRx({self.frequency}Hz, stream={self.stream_id}, phy=[{self.phy0.config}/{self.phy1.config}/{self.phy2.config}], mdm={self.modem}, timeout={self.timeout}, fixed_length={self.fixed_length}, rssi_threshold={self.rssi_threshold})"
@@ -1384,8 +1480,7 @@ class ExtRxParams:
 
 @dataclass
 class TxPowerRaw:
-    reserved1: int = 0
-    reserved2: int = 0
+    reserved: int = 0
     rawValue: int = 0  #
     tempCoeff: int = 0  #
 
@@ -1399,9 +1494,9 @@ class TxTestParams:
     test_mode: int = TxTestMode.Unmodulated
     pattern: int = 0
     frequency: int = 915000
-    pa: int = (
-        None
-    )  # type:ignore # Initialize it in __post_init__ in case it's not user-initialized, based on the selected modem
+    pa: Union[
+        TxPa, None
+    ] = None  # Initialize it in __post_init__ in case it's not user-initialized, based on the selected modem
     modem: int = ModemMask.FSK
     power: Union[float, TxPowerSpecial, Dict[str, float]] = 0.0
     power_raw: TxPowerRaw = field(default_factory=lambda: TxPowerRaw())
@@ -1414,7 +1509,13 @@ class TxTestParams:
             self.pa = TxPa.High if self.modem == ModemMask.OFDM else TxPa.Low
 
         if isinstance(self.power, dict):
-            power = self.power["High"] if self.pa == TxPa.High else self.power["Low"]
+            if self.pa == TxPa.High:
+                if self.modem == ModemMask.OFDM and self.test_mode != TxTestMode.Unmodulated:
+                    power = self.power["Ofdm"]
+                else:
+                    power = self.power["High"]
+            else:
+                power = self.power["Low"]
             self.power = power
 
         self.power_code = (
@@ -1423,8 +1524,16 @@ class TxTestParams:
 
         if self.power == TxPowerSpecial.Use_Raw:
             if self.pa == TxPa.High:
-                if self.power_raw.rawValue > (2**30 - 1):
-                    raise Exception("Raw power value exceeds field size of 30 bits")
+                # The raw value may include the tempCoeff in bits 31:24
+                if self.power_raw.tempCoeff == 0:
+                    if self.power_raw.rawValue > (2**32 - 1):
+                        raise Exception("Raw power value with temperature exceeds field size of 32 bits")
+                    else:
+                        self.power_raw.tempCoeff = (self.power_raw.rawValue >> 24) & 0xFF
+                        self.power_raw.rawValue = self.power_raw.rawValue & 0xFFFFFF
+
+                if self.power_raw.rawValue > (2**23 - 1):
+                    raise Exception("Raw power value exceeds field size of 23 bits")
             else:
                 # The raw value may include the tempCoeff in bits 23:16
                 if self.power_raw.tempCoeff == 0:
@@ -1439,6 +1548,8 @@ class TxTestParams:
 
     @classmethod
     def __resolve_child_type(cls, self_dictionary, child):
+        if child == "pa":
+            return TxPa
         if child == "repeat":
             return int
         if child == "power":
@@ -1451,7 +1562,7 @@ class TxTestParams:
 
     def __repr__(self):
         if self.power == TxPowerSpecial.Use_Raw:
-            power_str = f"0x{self.power_raw.rawValue:04X} (tempCoeff=0x{self.power_raw.tempCoeff:02X})"
+            power_str = f"0x{self.power_raw.rawValue:06X} (tempCoeff=0x{self.power_raw.tempCoeff:02X})"
         elif self.power == TxPowerSpecial.Use_None:
             power_str = "NONE (re-use present)"
         elif self.power == TxPowerSpecial.Use_Min:
@@ -1474,7 +1585,7 @@ class RxTestParams:
     modem: int = ModemMask.FSK
     enable_mdr: bool = False
     stream_early: bool = False
-    discardStatusOnTimeout: bool = False
+    discard_status_on_timeout: bool = False
     timeout: int = 0
     search_strategy: int = 0
     repeat: int = 0
@@ -1497,7 +1608,7 @@ class CSParams:
     frequency: int = 915000
     mode: CSMode = CSMode.Energy
     exit_condition: CSExitCondition = CSExitCondition.WaitForIdle
-    discardStatusOnTimeout: bool = False
+    discard_status_on_timeout: bool = False
     modem: ModemMask = ModemMask.FSK
     timeout: int = 0
     rssi_override: Union[int, CSRSSIOverride] = CSRSSIOverride.UsePHY
@@ -1556,7 +1667,7 @@ class CommandStore(BaseRequest):
             return lookup[self_dictionary["cmd_id"]]
 
     def __repr__(self):
-        return f"{type(self).__name__}({self.cmd_id.name}, slot={self.slot:02X}, {self.params!r}, {self.trigger!r}, {self.chain!r})"
+        return f"{type(self).__name__}({enum_name(CommandId, self.cmd_id)}, slot={self.slot:02X}, {self.params!r}, {self.trigger!r}, {self.chain!r})"
 
 
 ## SUBMIT
@@ -1603,7 +1714,7 @@ class CommandStop(BaseRequest):
     id: int = Request.COMMAND_STOP
 
     def __repr__(self):
-        return f"{type(self).__name__}(slot={self.slot:02X}, type={StopType(int(self.type)).name})"
+        return f"{type(self).__name__}(slot={self.slot:02X}, type={enum_name(StopType, int(self.type))})"
 
 
 class ChainAction(enum.IntEnum):
@@ -1614,7 +1725,9 @@ class ChainAction(enum.IntEnum):
 
 
 E8BitChainAction_ = Enum(BitsInteger(8), ChainAction)
-E8BitChainAction = Mapping(E8BitChainAction_, {ChainAction(k): v for k, v in E8BitChainAction_.decmapping.items()})
+E8BitChainAction = LenientMapping(
+    E8BitChainAction_, {ChainAction(k): v for k, v in E8BitChainAction_.decmapping.items()}
+)
 
 ## COMMAND_STATUS
 ##
@@ -1730,7 +1843,7 @@ class CommandStatus(BaseRequest):
             self.params = GenericParams(list(self.params))
 
     def __repr__(self):
-        return f"{type(self).__name__}(slot={self.slot:02X}, cmd_id={self.cmd_id}, status={CommandStatusCode(int(self.status)).name}, params={self.params}, chain_action={self.chain_action}, chain_target={self.chain_target})"
+        return f"{type(self).__name__}(slot={self.slot:02X}, cmd_id={self.cmd_id}, status={enum_name(CommandStatusCode, int(self.status))}, params={self.params}, chain_action={enum_name(ChainAction, int(self.chain_action))}, chain_target={self.chain_target})"
 
     def __eq__(self, other: "CommandStatus"):
         """
@@ -1764,7 +1877,7 @@ class StreamRetention(enum.IntEnum):
 
 
 E8BitStreamRetention_ = Enum(BitsInteger(8), StreamRetention)
-E8BitStreamRetention = Mapping(
+E8BitStreamRetention = LenientMapping(
     E8BitStreamRetention_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -2105,24 +2218,41 @@ class PowerPolicy(enum.IntEnum):
     StandbyAllow = 1
 
 
-E8BitPowerPolicy_ = Enum(BitsInteger(8), PowerPolicy)
-E8BitPowerPolicy = Mapping(
-    E8BitPowerPolicy_,
+E1BitPowerPolicy_ = Enum(BitsInteger(1), PowerPolicy)
+E1BitPowerPolicy = LenientMapping(
+    E1BitPowerPolicy_,
     defaultdict(
         lambda x: str(x),  # type:ignore
-        {PowerPolicy(k): v for k, v in E8BitPowerPolicy_.decmapping.items()},  # type:ignore
+        {PowerPolicy(k): v for k, v in E1BitPowerPolicy_.decmapping.items()},  # type:ignore
+    ),
+)
+
+
+class FlashPolicy(enum.IntEnum):
+    DisableInIdle = 0
+    KeepEnabledInIdle = 1
+
+
+E1BitFlashPolicy_ = Enum(BitsInteger(1), FlashPolicy)
+E1BitFlashPolicy = LenientMapping(
+    E1BitFlashPolicy_,
+    defaultdict(
+        lambda x: str(x),  # type:ignore
+        {FlashPolicy(k): v for k, v in E1BitFlashPolicy_.decmapping.items()},  # type:ignore
     ),
 )
 
 
 SPowerModeConfig = BitStruct(
     "dwellTimeUs" / Bytewise(Int16ul),  # type:ignore
-    "powerPolicy" / E8BitPowerPolicy,
+    "reserved" / BitsInteger(6),  # type:ignore
+    "flashPolicy" / E1BitFlashPolicy,
+    "powerPolicy" / E1BitPowerPolicy,
 )
 
 
-SPowerMode = BitStruct(
-    "len" / Const(5, Bytewise(Int8ul)),
+SPowerMode = "root" / BitStruct(
+    "len" / Const(5, BitsInteger(8)),
     "id" / Const(Request.UTIL_POWER_MODE, Bytewise(ERequest)),
     "mode" / Bytewise(SPowerModeConfig),
 )
@@ -2132,18 +2262,22 @@ SPowerMode = BitStruct(
 class PowerModeConfig:
     dwellTimeUs: int = 0  # type:ignore
     powerPolicy: PowerPolicy = PowerPolicy.StandbyDisallow  # type:ignore
+    flashPolicy: FlashPolicy = FlashPolicy.DisableInIdle  # type:ignore
+    reserved: int = 0  # type:ignore
 
 
 @dataclass
 class PowerMode(BaseRequest):
     mode: PowerModeConfig = field(
-        default_factory=lambda: PowerModeConfig(dwellTimeUs=0, powerPolicy=PowerPolicy.StandbyDisallow)
+        default_factory=lambda: PowerModeConfig(
+            dwellTimeUs=0, powerPolicy=PowerPolicy.StandbyDisallow, flashPolicy=FlashPolicy.DisableInIdle
+        )
     )
     len: int = 5
     id: int = Request.UTIL_POWER_MODE
 
     def __repr__(self):
-        return f"{type(self).__name__}(powerPolicy={self.mode.powerPolicy:02X}, dwellTimeUs={self.mode.dwellTimeUs})"
+        return f"{type(self).__name__}(powerPolicy={enum_name(PowerPolicy, self.mode.powerPolicy)}, flashPolicy={enum_name(FlashPolicy, self.mode.flashPolicy)}, dwellTimeUs={self.mode.dwellTimeUs})"
 
 
 ## RfMode
@@ -2160,7 +2294,7 @@ class RfModeType(enum.IntEnum):
 
 
 E8BitRfModeType_ = Enum(BitsInteger(8), RfModeType)
-E8BitRfModeType = Mapping(
+E8BitRfModeType = LenientMapping(
     E8BitRfModeType_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -2183,7 +2317,7 @@ class RfMode(BaseRequest):
     id: int = Request.UTIL_RF_MODE
 
     def __repr__(self):
-        return f"{type(self).__name__}(mode={self.mode})"
+        return f"{type(self).__name__}(mode={enum_name(RfModeType, self.mode)})"
 
 
 ## Shutdown
@@ -2318,12 +2452,10 @@ class ConfigRegionOperation(enum.IntEnum):
     Par_Region_Clear = 8
     Par_Reference_32bit = 9
     Par_Write_32bit = 10
-    LRF_RegionOperation_Skip = 254
-    LRF_RegionOperation_Invalid = 255
 
 
 E4BitConfigRegionOperation_ = Enum(BitsInteger(4), ConfigRegionOperation)
-E4BitConfigRegionOperation = Mapping(
+E4BitConfigRegionOperation = LenientMapping(
     E4BitConfigRegionOperation_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -2614,6 +2746,8 @@ class Dio0Config(enum.IntEnum):
     DIO0_SFD = 0x41
     DIO0_ENERGY_DETECT = 0x42
     DIO0_PREAMBLE_DETECT = 0x43
+    DIO0_ENERGY_DETECT_CH1 = 0x44
+    DIO0_TRANSPARENT_MODE = 0x4A
     DIO0_LNA = 0x52
     DIO0_LOW_PA = 0x53
     DIO0_HIGH_PA = 0x54
@@ -2635,6 +2769,8 @@ class Dio2Config(enum.IntEnum):
     DIO2_SFD = 0x41
     DIO2_ENERGY_DETECT = 0x42
     DIO2_PREAMBLE_DETECT = 0x43
+    DIO2_ENERGY_DETECT_CH1 = 0x44
+    DIO2_TRANSPARENT_MODE = 0x4A
     DIO2_LNA = 0x52
     DIO2_LOW_PA = 0x53
     DIO2_HIGH_PA = 0x54
@@ -2656,6 +2792,8 @@ class Dio3Config(enum.IntEnum):
     DIO3_SFD = 0x41
     DIO3_ENERGY_DETECT = 0x42
     DIO3_PREAMBLE_DETECT = 0x43
+    DIO3_ENERGY_DETECT_CH1 = 0x44
+    DIO3_TRANSPARENT_MODE = 0x4A
     DIO3_LNA = 0x52
     DIO3_LOW_PA = 0x53
     DIO3_HIGH_PA = 0x54
@@ -2678,6 +2816,8 @@ class Dio4Config(enum.IntEnum):
     DIO4_SFD = 0x41
     DIO4_ENERGY_DETECT = 0x42
     DIO4_PREAMBLE_DETECT = 0x43
+    DIO4_ENERGY_DETECT_CH1 = 0x44
+    DIO4_TRANSPARENT_MODE = 0x4A
     DIO4_LNA = 0x52
     DIO4_LOW_PA = 0x53
     DIO4_HIGH_PA = 0x54
@@ -2700,6 +2840,8 @@ class Dio5Config(enum.IntEnum):
     DIO5_SFD = 0x41
     DIO5_ENERGY_DETECT = 0x42
     DIO5_PREAMBLE_DETECT = 0x43
+    DIO5_ENERGY_DETECT_CH1 = 0x44
+    DIO5_TRANSPARENT_MODE = 0x4A
     DIO5_LNA = 0x52
     DIO5_LOW_PA = 0x53
     DIO5_HIGH_PA = 0x54
@@ -2723,6 +2865,8 @@ class Dio6Config(enum.IntEnum):
     DIO6_SFD = 0x41
     DIO6_ENERGY_DETECT = 0x42
     DIO6_PREAMBLE_DETECT = 0x43
+    DIO6_ENERGY_DETECT_CH1 = 0x44
+    DIO6_TRANSPARENT_MODE = 0x4A
     DIO6_LNA = 0x52
     DIO6_LOW_PA = 0x53
     DIO6_HIGH_PA = 0x54
@@ -2739,6 +2883,7 @@ class Dio7Config(enum.IntEnum):
     DIO7_HIGH_PA_AND_LNA = 0x13
     DIO7_HIGH_PA_AND_LOW_PA_AND_LNA = 0x14
     DIO7_TRX_AWAKE = 0x18
+    DIO7_TCXO_EN = 0x23
     DIO7_HIGH_Z = 0x30
     DIO7_INPUT_TRIGGER = 0x31
     DIO7_CKMIN = 0x32
@@ -2746,6 +2891,8 @@ class Dio7Config(enum.IntEnum):
     DIO7_SFD = 0x41
     DIO7_ENERGY_DETECT = 0x42
     DIO7_PREAMBLE_DETECT = 0x43
+    DIO7_ENERGY_DETECT_CH1 = 0x44
+    DIO7_TRANSPARENT_MODE = 0x4A
     DIO7_LNA = 0x52
     DIO7_LOW_PA = 0x53
     DIO7_HIGH_PA = 0x54
@@ -2754,7 +2901,7 @@ class Dio7Config(enum.IntEnum):
 
 
 E8BitDio0Config_ = Enum(BitsInteger(8), Dio0Config)
-E8BitDio0Config = Mapping(
+E8BitDio0Config = LenientMapping(
     E8BitDio0Config_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -2763,7 +2910,7 @@ E8BitDio0Config = Mapping(
 )
 
 E8BitDio2Config_ = Enum(BitsInteger(8), Dio2Config)
-E8BitDio2Config = Mapping(
+E8BitDio2Config = LenientMapping(
     E8BitDio2Config_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -2772,7 +2919,7 @@ E8BitDio2Config = Mapping(
 )
 
 E8BitDio3Config_ = Enum(BitsInteger(8), Dio3Config)
-E8BitDio3Config = Mapping(
+E8BitDio3Config = LenientMapping(
     E8BitDio3Config_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -2781,7 +2928,7 @@ E8BitDio3Config = Mapping(
 )
 
 E8BitDio4Config_ = Enum(BitsInteger(8), Dio4Config)
-E8BitDio4Config = Mapping(
+E8BitDio4Config = LenientMapping(
     E8BitDio4Config_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -2790,7 +2937,7 @@ E8BitDio4Config = Mapping(
 )
 
 E8BitDio5Config_ = Enum(BitsInteger(8), Dio5Config)
-E8BitDio5Config = Mapping(
+E8BitDio5Config = LenientMapping(
     E8BitDio5Config_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -2799,7 +2946,7 @@ E8BitDio5Config = Mapping(
 )
 
 E8BitDio6Config_ = Enum(BitsInteger(8), Dio6Config)
-E8BitDio6Config = Mapping(
+E8BitDio6Config = LenientMapping(
     E8BitDio6Config_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -2808,7 +2955,7 @@ E8BitDio6Config = Mapping(
 )
 
 E8BitDio7Config_ = Enum(BitsInteger(8), Dio7Config)
-E8BitDio7Config = Mapping(
+E8BitDio7Config = LenientMapping(
     E8BitDio7Config_,
     defaultdict(
         lambda x: str(x),  # type:ignore
@@ -2842,15 +2989,15 @@ class DioConfig:
     dio6: Dio6Config = Dio6Config.DIO6_UNCHANGED  # type:ignore
     dio7: Dio7Config = Dio7Config.DIO7_UNCHANGED  # type:ignore
 
+    def __repr__(self):
+        return f"{type(self).__name__}(dio0={enum_name(Dio0Config, self.dio0)}, dio2={enum_name(Dio2Config, self.dio2)}, dio3={enum_name(Dio3Config, self.dio3)}, dio4={enum_name(Dio4Config, self.dio4)}, dio5={enum_name(Dio5Config, self.dio5)}, dio6={enum_name(Dio6Config, self.dio6)}, dio7={enum_name(Dio7Config, self.dio7)})"
+
 
 @dataclass
 class DioSetup(BaseRequest):
     dioConfig: DioConfig = field(default_factory=DioConfig)
     len: int = 9
     id: int = Request.DIO_SETUP
-
-    def __repr__(self):
-        return f"{type(self).__name__}(DioConfig(dio0={Dio0Config(int(self.dioConfig.dio0)).name}, dio2={Dio2Config(int(self.dioConfig.dio2)).name}, dio3={Dio3Config(int(self.dioConfig.dio3)).name}, dio4={Dio4Config(int(self.dioConfig.dio4)).name}, dio5={Dio5Config(int(self.dioConfig.dio5)).name}, dio6={Dio6Config(int(self.dioConfig.dio6)).name}, dio7={Dio7Config(int(self.dioConfig.dio7)).name}))"
 
 
 ## DEVICE_CONFIG_STORE
@@ -2861,21 +3008,75 @@ class ClockConfigType(enum.IntEnum):
     TCXO = 2
 
 
-E8BitClockConfigType_ = Enum(BitsInteger(8), ClockConfigType)
-E8BitClockConfigType = Mapping(
-    E8BitClockConfigType_,
+E2BitClockConfigType_ = Enum(BitsInteger(2), ClockConfigType)
+E2BitClockConfigType = LenientMapping(
+    E2BitClockConfigType_,
     defaultdict(
         lambda x: str(x),  # type:ignore
-        {ClockConfigType(k): v for k, v in E8BitClockConfigType_.decmapping.items()},  # type:ignore
+        {ClockConfigType(k): v for k, v in E2BitClockConfigType_.decmapping.items()},  # type:ignore
     ),
 )
 
 
+class VoltageConfigType(enum.IntEnum):
+    GLDO = 0
+    DCDC = 1
+
+
+E1BitVoltageConfigType_ = Enum(BitsInteger(1), VoltageConfigType)
+E1BitVoltageConfigType = LenientMapping(
+    E1BitVoltageConfigType_,
+    defaultdict(
+        lambda x: str(x),  # type:ignore
+        {VoltageConfigType(k): v for k, v in E1BitVoltageConfigType_.decmapping.items()},  # type:ignore
+    ),
+)
+
+
+class TcxoType(enum.IntEnum):
+    ClippedSine = 0
+    CMOS = 1
+
+
+E1BitTcxoType_ = Enum(BitsInteger(1), TcxoType)
+E1BitTcxoType = LenientMapping(
+    E1BitTcxoType_,
+    defaultdict(
+        lambda x: str(x),  # type:ignore
+        {TcxoType(k): v for k, v in E1BitTcxoType_.decmapping.items()},  # type:ignore
+    ),
+)
+
+SClockSettings = ByteSwapped(
+    BitStruct(
+        "reserved" / BitsInteger(3),
+        "tcxoWaitDelay" / BitsInteger(12),
+        "tcxoType" / E1BitTcxoType,
+        "xtalIref" / BitsInteger(4),
+        "q2Cap" / BitsInteger(6),
+        "q1Cap" / BitsInteger(6),
+    )
+)
+
+
+@dataclass
+class ClockSettings:
+    q1Cap: int = 0x23
+    q2Cap: int = 0x23
+    xtalIref: int = 5
+    tcxoType: TcxoType = TcxoType.ClippedSine
+    tcxoWaitDelay: int = 125
+    reserved: int = 0
+
+
 SDeviceConfigData = BitStruct(
     "dioConfig" / SDioConfig,
-    "clockConfig" / E8BitClockConfigType,
+    "reserved" / BitsInteger(5),  # type:ignore
+    "voltageConfig" / E1BitVoltageConfigType,
+    "clockConfig" / E2BitClockConfigType,
     "powerMode" / Bytewise(SPowerModeConfig),
     "rfMode" / E8BitRfModeType,
+    "clockSettings" / Bytewise(SClockSettings),
 )
 
 
@@ -2883,12 +3084,15 @@ SDeviceConfigData = BitStruct(
 class DeviceConfigData:
     dioConfig: DioConfig = field(default_factory=DioConfig)
     clockConfig: int = ClockConfigType.XOSC  # type:ignore
+    voltageConfig: int = VoltageConfigType.GLDO  # type:ignore
+    reserved: int = 0
     powerMode: PowerModeConfig = field(default_factory=PowerModeConfig)
     rfMode: int = RfModeType.SUN  # type:ignore
+    clockSettings: ClockSettings = field(default_factory=ClockSettings)
 
 
 SDeviceConfigStore = "root" / BitStruct(
-    "len" / Const(14, BitsInteger(8)),
+    "len" / Const(18, BitsInteger(8)),
     "id" / Const(Request.DEVICE_CONFIG_STORE, Bytewise(ERequest)),
     "data" / Bytewise(SDeviceConfigData),
 )
@@ -2897,7 +3101,7 @@ SDeviceConfigStore = "root" / BitStruct(
 @dataclass
 class DeviceConfigStore(BaseRequest):
     data: DeviceConfigData = field(default_factory=DeviceConfigData)
-    len: int = 14
+    len: int = 18
     id: int = Request.DEVICE_CONFIG_STORE
 
     def __repr__(self):
@@ -2954,7 +3158,7 @@ class DeviceConfigGetReq(BaseRequest):
 ##
 
 SDeviceConfigGetResponse = "root" / BitStruct(
-    "len" / Const(16, BitsInteger(8)),  # type:ignore
+    "len" / Const(20, BitsInteger(8)),  # type:ignore
     "id" / Const(Request.DEVICE_CONFIG_GET_RESPONSE, Bytewise(ERequest)),
     "reserved0" / BitsInteger(6),  # type:ignore
     "modified" / BitsInteger(1),  # type:ignore
@@ -2969,7 +3173,7 @@ class DeviceConfigGetResponse(BaseRequest):
     persisted: bool
     modified: bool
     data: DeviceConfigData
-    len: int = 16
+    len: int = 20
     id: int = Request.DEVICE_CONFIG_GET_RESPONSE
     reserved0: int = 0
     reserved1: int = 0
@@ -2991,12 +3195,25 @@ class DeviceConfigGetResponse(BaseRequest):
             powerMode = PowerModeConfig(
                 dwellTimeUs=c.powerMode.dwellTimeUs,
                 powerPolicy=c.powerMode.powerPolicy,
+                flashPolicy=c.powerMode.flashPolicy,
+                reserved=c.powerMode.reserved,
+            )
+            clockSettings = ClockSettings(
+                q1Cap=c.clockSettings.q1Cap,
+                q2Cap=c.clockSettings.q2Cap,
+                xtalIref=c.clockSettings.xtalIref,
+                tcxoType=c.clockSettings.tcxoType,
+                tcxoWaitDelay=c.clockSettings.tcxoWaitDelay,
+                reserved=c.clockSettings.reserved,
             )
             self.data = DeviceConfigData(
                 dioConfig=dioConfig,
                 clockConfig=c.clockConfig,
+                voltageConfig=c.voltageConfig,
+                reserved=c.reserved,
                 powerMode=powerMode,
                 rfMode=c.rfMode,
+                clockSettings=clockSettings,
             )
 
     def __repr__(self):

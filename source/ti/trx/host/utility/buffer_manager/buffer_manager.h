@@ -137,7 +137,7 @@ extern "C" {
  /*!
   *  @brief Buffer pool size
   */
- #define BUFFER_MANAGER_NBUFFERS    (24U)
+ #define BUFFER_MANAGER_NBUFFERS    (12U)
 
  /*!
   *  @brief Size of buffer in buffer unit

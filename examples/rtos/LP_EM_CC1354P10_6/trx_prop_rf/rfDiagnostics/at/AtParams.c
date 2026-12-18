@@ -42,6 +42,7 @@
 #include "at/DbgPrint.h"
 #include "at/AtTerm.h"
 #include "radio/radio.h"
+#include "radio/radio_common.h"
 #include <ti/devices/DeviceFamily.h>
 #include DeviceFamily_constructPath(inc/hw_ccfg.h)
 #include DeviceFamily_constructPath(inc/hw_ccfg_simple_struct.h)
@@ -71,11 +72,17 @@ static AtProcess_Status atParamReadFreq(char* paramStr, uint32_t paramLen);
 static AtProcess_Status atParamWriteFreq(char* paramStr, uint32_t paramLen);
 static AtProcess_Status atParamReadPower(char* paramStr, uint32_t paramLen);
 static AtProcess_Status atParamWritePower(char* paramStr, uint32_t paramLen);
+static AtProcess_Status atParamReadPowerHighRes(char* paramStr, uint32_t paramLen);
+static AtProcess_Status atParamWritePowerHighRes(char* paramStr, uint32_t paramLen);
+static AtProcess_Status atParamReadActivePa(char* paramStr, uint32_t paramLen);
+static AtProcess_Status atParamWriteActivePa(char* paramStr, uint32_t paramLen);
+static AtProcess_Status atParamReadPaSelection(char* paramStr, uint32_t paramLen);
+static AtProcess_Status atParamWritePaSelection(char* paramStr, uint32_t paramLen);
 static AtProcess_Status atParamReadCurrRssi(char* paramStr, uint32_t paramLen);
 static AtProcess_Status atParamReadAvgRssi(char* paramStr, uint32_t paramLen);
 static AtProcess_Status atParamReadMinRssi(char* paramStr, uint32_t paramLen);
 static AtProcess_Status atParamReadMaxRssi(char* paramStr, uint32_t paramLen);
-static AtProcess_Status atParamReadPHyNames(char* paramStr, uint32_t paramLen);
+static AtProcess_Status atParamReadPhyNames(char* paramStr, uint32_t paramLen);
 static AtProcess_Status atParamReadRadioVersion(char* paramStr, uint32_t paramLen);
 
 AtCommand_t atParamsters[] =
@@ -100,6 +107,18 @@ AtCommand_t atParamsters[] =
     {"pw?", atParamReadPower},
     {"PW=", atParamWritePower},
     {"pw=", atParamWritePower},
+    {"PH?", atParamReadPowerHighRes}, // PH: Output power, higher resolution
+    {"ph?", atParamReadPowerHighRes},
+    {"PH=", atParamWritePowerHighRes},
+    {"ph=", atParamWritePowerHighRes},
+    {"PA?", atParamReadActivePa}, // PA: Active PA
+    {"pa?", atParamReadActivePa},
+    {"PA=", atParamWriteActivePa},
+    {"pa=", atParamWriteActivePa},
+    {"PS?", atParamReadPaSelection}, // PS: PA selection
+    {"ps?", atParamReadPaSelection},
+    {"PS=", atParamWritePaSelection},
+    {"ps=", atParamWritePaSelection},
     {"CR?", atParamReadCurrRssi}, // CR: Current RSSI
     {"cr?", atParamReadCurrRssi},
     {"AR?", atParamReadAvgRssi}, // AR: Average RSSI
@@ -108,8 +127,8 @@ AtCommand_t atParamsters[] =
     {"lr?", atParamReadMinRssi},
     {"MR?", atParamReadMaxRssi}, // MR: Maximum RSSI
     {"mr?", atParamReadMaxRssi},
-    {"PN?", atParamReadPHyNames}, // PN: Phy Name
-    {"pn?", atParamReadPHyNames},
+    {"PN?", atParamReadPhyNames}, // PN: Phy Name
+    {"pn?", atParamReadPhyNames},
     {"AE?", atParamReadAtEcho}, // AE: Echo
     {"ae?", atParamReadAtEcho},
     {"AE=", atParamWriteAtEcho},
@@ -118,7 +137,7 @@ AtCommand_t atParamsters[] =
     {"rv?", atParamReadRadioVersion}
 };
 
-static AtProcess_Status atParamReadPHyNames(char* paramStr, uint32_t paramLen)
+static AtProcess_Status atParamReadPhyNames(char* paramStr, uint32_t paramLen)
 {
     (void)paramLen;
 
@@ -348,6 +367,169 @@ static AtProcess_Status atParamWritePower(char* paramStr, uint32_t paramLen)
     else
     {
         status = AtProcess_Status_Error;
+    }
+    return status;
+}
+
+static AtProcess_Status atParamReadPowerHighRes(char* paramStr, uint32_t paramLen)
+{
+    (void)paramStr;
+    (void)paramLen;
+
+    int8_t power = Radio_getPower0p5dBmStep();    
+
+    if(power != RADIO_ERROR_VALUE)
+    {
+        char strVal[128] = {0};
+        sprintf(strVal, "      %d.%c dBm\r", (int)(power / 2), (power & 1) ? '5' : '0');
+        AtTerm_sendString(strVal);
+        return AtProcess_Status_Success;
+    }
+    else
+    {
+        return AtProcess_Status_Error;
+    }
+}
+
+static AtProcess_Status atParamWritePowerHighRes(char* paramStr, uint32_t paramLen)
+{
+    (void)paramLen;
+
+    AtProcess_Status status = AtProcess_Status_ParamError;
+    uint8_t testMode = TestMode_read();
+
+    // Do not allow for changing output power when a test is running
+    if (testMode == TestMode_EXIT)
+    {
+        float newPower;
+        // Check for 0 specially since atof returns 0.0 on error
+        bool is0 = true;
+        for (int i = 0; i < strlen(paramStr); i++)
+        {
+            if (paramStr[i] != '0' && paramStr[i] != '.' && paramStr[i] != '-' && paramStr[i] != '+')
+            {
+                is0 = false;
+                break;
+            }
+        }
+        if (is0)
+        {
+            newPower = 0.0f;
+        }
+        else
+        {
+            newPower = atof(paramStr);
+        }
+        if (newPower >= -128.0 && newPower < 128.0 && (newPower != 0.0 || is0))
+        {            
+            int8_t newPower0p5;
+            // Support special values outside the numeric range of int8_t after conversion to 0.5 dBm steps
+            if (newPower >= -64.0 && newPower < 64.0)
+            {
+                newPower0p5 = (int32_t)(newPower * 2.0);
+            }
+            else
+            {
+                newPower0p5 = (int32_t)(newPower);
+            }
+            if (Radio_setPower0p5dBmStep(newPower0p5))
+            {
+                status = AtProcess_Status_Success;
+            }
+            else
+            {
+                status = AtProcess_Status_Error;
+            }
+        }
+    }
+    else
+    {
+        status = AtProcess_Status_Error;
+    }
+    return status;
+}
+
+static AtProcess_Status atParamReadActivePa(char* paramStr, uint32_t paramLen)
+{
+    (void)paramStr;
+    (void)paramLen;
+    int8_t sel = Radio_getActivePa();
+
+    if(sel != RADIO_ERROR_VALUE)
+    {
+        AtTerm_sendStringI8Value("      ", sel, 10);
+        AtTerm_sendString("\r");
+        return AtProcess_Status_Success;
+    }
+    else
+    {
+        return AtProcess_Status_Error;
+    }
+}
+
+static AtProcess_Status atParamWriteActivePa(char* paramStr, uint32_t paramLen)
+{
+    (void)paramLen;
+    AtProcess_Status status = AtProcess_Status_ParamError;
+    int32_t newPa;
+    uint8_t testMode = TestMode_read();
+
+    // Do not allow for changing PA selection when a test is running
+    if (testMode == TestMode_EXIT)
+    {
+        if(sscanf(paramStr, "%d", (int *)&newPa) == 1)
+        {
+            if (Radio_setActivePa(newPa))
+            {
+                status = AtProcess_Status_Success;
+            }
+            else
+            {
+                status = AtProcess_Status_Error;
+            }
+        }
+    }
+    else
+    {
+        status = AtProcess_Status_Error;
+    }
+    return status;
+}
+
+static AtProcess_Status atParamReadPaSelection(char* paramStr, uint32_t paramLen)
+{
+    (void)paramStr;
+    (void)paramLen;
+    int8_t sel = Radio_getPaSelection();
+
+    if(sel != RADIO_ERROR_VALUE)
+    {
+        AtTerm_sendStringI8Value("      ", sel, 10);
+        AtTerm_sendString("\r");
+        return AtProcess_Status_Success;
+    }
+    else
+    {
+        return AtProcess_Status_Error;
+    }
+}
+
+static AtProcess_Status atParamWritePaSelection(char* paramStr, uint32_t paramLen)
+{
+    (void)paramLen;
+    AtProcess_Status status = AtProcess_Status_ParamError;
+    int32_t newPa;
+
+    if(sscanf(paramStr, "%d", (int *)&newPa) == 1)
+    {
+        if (Radio_setPaSelection(newPa))
+        {
+            status = AtProcess_Status_Success;
+        }
+        else
+        {
+            status = AtProcess_Status_Error;
+        }
     }
     return status;
 }

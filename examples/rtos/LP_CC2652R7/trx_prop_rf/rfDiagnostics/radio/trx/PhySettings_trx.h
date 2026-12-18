@@ -37,6 +37,35 @@
 #include <ti/trx/TRX.h>
 #include <ti/trx/host/trx_host.h>
 
+/* Settings */
+#if !defined(USE_BP_CC140XP_89_DF)
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_2gfsk50kbps_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_2gfsk38p4kbps_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_2gfsk9p6kbps_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_general_purpose_gfsk_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_2gfsk50kbps_lp_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_sunoqpsk_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_ofdmlr_8p33ksps_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_ofdmlr_16p67ksps_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_ofdmlr_66p67ksps_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_xlr_20ksps_hash.h"
+#else
+/* Use these includes and defines for the BP_CC140XP_89_DF board */
+#include "rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk_hash.h"
+#include "rfconfig/BP_CC140XP_89_DF/rcl_settings_2gfsk50kbps_hash.h"
+#include "rfconfig/BP_CC140XP_89_DF/rcl_settings_2gfsk38p4kbps_hash.h"
+#include "rfconfig/BP_CC140XP_89_DF/rcl_settings_2gfsk9p6kbps_hash.h"
+#include "rfconfig/BP_CC140XP_89_DF/rcl_settings_general_purpose_gfsk_hash.h"
+#include "rfconfig/BP_CC140XP_89_DF/rcl_settings_2gfsk50kbps_lp_hash.h"
+#include "rfconfig/BP_CC140XP_89_DF/rcl_settings_sunoqpsk_hash.h"
+#include "rfconfig/BP_CC140XP_89_DF/rcl_settings_xlr_20ksps_hash.h"
+
+#define RADIO_NO_HIGH_PA
+#define RADIO_NO_OFDM
+/* For a board with no low PA support, define RADIO_NO_LOW_PA (but not RADIO_NO_HIGH_PA at the same time)*/
+#endif
+
 typedef enum
 {
     PhySettings_Trx_PHY_0,
@@ -72,10 +101,12 @@ typedef enum
 
 typedef enum
 {
-    PhySettings_TEST_RF_PERF,
-    PhySettings_TEST_STUDIO_COMPL,
-    Num_Test_Settings,
-} PhySettings_testType;
+    PhySettings_SunFSKPacket,
+    PhySettings_SunOFDMPacket,
+    PhySettings_SunOQPSKPacket,
+    PhySettings_OFDMLRPacket,
+    PhySettings_PropPacket,
+} PhySettings_packetType;
 
 typedef union Header_Settings_t {
     struct {
@@ -90,38 +121,29 @@ typedef union Header_Settings_t {
     } ofdm;
 } Header_Settings;
 
-typedef struct PhySettings_RfSetting_t{
-    PhySettings_Trx_phyIndex PhySettings_phyIndex;
+typedef struct PhySettings_RfConfig_t {
+    uint8_t *pointer;
+    uint32_t hash;
+    TRX_RfMode rfMode;
+    uint8_t rfConfigId;
+} PhySettings_Trx_RfConfig;
+
+typedef struct PhySettings_RfSetting_t {
+    PhySettings_Trx_phyIndex phyIndex;
     TRX_RadioCommand_Modem modem;
     Header_Settings header;
     uint16_t optionMask;
-    uint8_t *rfConfig;
-    char PhySettings_phyName[120];
-    PhySettings_testType  PhySettings_testType;
-}PhySettings_Trx_RfSetting;
+    char phyName[120];
+    PhySettings_packetType packetType;
+    PhySettings_Trx_RfConfig rfConfig;
+} PhySettings_Trx_RfSetting;
 
 extern const unsigned char PhySettings_Trx_numSupportedPhys;
 extern PhySettings_Trx_RfSetting PhySettings_Trx_supportedPhys[];
 
-/*
- * These ranges group PHYs that share special handling in radio_trx.c:
- *   - Radio_Trx_setupPhy() picks the radio RF mode (Prop FSK vs XLR vs SUN)
- *     from the GENFSK / XLR ranges.
- *   - composePayload() picks the over-the-air header format (Gen FSK / OFDM-LR
- *     vs SUN) from the GENFSK / XLR / OFDMLR ranges.
- * If you add a new PHY that belongs to one of these groups, extend the matching
- * range so the START..END span stays contiguous and covers the new index. If it
- * needs entirely new handling, add a new range macro here and a corresponding
- * branch in radio_trx.c. A plain SUN FSK/OFDM/OQPSK PHY that reuses TRX_RfMode_SUN
- * needs no change here.
- */
-#define PHY_SETTINGS_GENFSK_PHY_INDEX_START (PhySettings_Trx_PHY_13)
-#define PHY_SETTINGS_GENFSK_PHY_INDEX_END (PhySettings_Trx_PHY_17)
-
-#define PHY_SETTINGS_OFDMLR_PHY_INDEX_START (PhySettings_Trx_PHY_19)
-#define PHY_SETTINGS_OFDMLR_PHY_INDEX_END (PhySettings_Trx_PHY_21)
-
-#define PHY_SETTINGS_XLR_PHY_INDEX_START (PhySettings_Trx_PHY_22)
-#define PHY_SETTINGS_XLR_PHY_INDEX_END (PhySettings_Trx_PHY_22)
+/* Reserved IDs for wisun (persisted) and MDR frequency table (not persisted) */
+#define RF_CONFIG_WISUN_ID                  (1U)
+#define MDR_FREQ_PERSISTED_DELTA_CONFIG_ID  (14U)
+#define MDR_FREQ_DELTA_CONFIG_ID            (15U)
 
 #endif // PHYSETTINGS_TRX_H

@@ -35,11 +35,11 @@
 #include "wisun_delta_tables_BZ.h"
 
 // DeltaTable for BZ, ChannelPlanID 1
-// Size in bytes: 136
+// Size in bytes: 164
 const uint32_t wisun_delta_table_BZ_from_ChannelPlanID1[] =
 {
-    0x00000021,    //  ConfigSegment(length=33, feature_mask=0, inverted=False, compound=False)
-    0x0030901f,    //  ConfigRegion(length=32, operation=<ConfigRegionOperation.Par_Reference_32bit: 9>, address=48)
+    0x00000028,    //  ConfigSegment(length=40, feature_mask=0, inverted=False, compound=False)
+    0x00309026,    //  ConfigRegion(length=39, operation=<ConfigRegionOperation.Par_Reference_32bit: 9>, address=48)
     0x04020064,    //  ConfigValue32(value32=67240036)
     0x00000a06,    //  ConfigValue32(value32=2566)
     0x00080402,    //  ConfigValue32(value32=525314)
@@ -59,27 +59,34 @@ const uint32_t wisun_delta_table_BZ_from_ChannelPlanID1[] =
     0x0000fefe,    //  ConfigValue32(value32=65278)
     0x00fc0402,    //  ConfigValue32(value32=16516098)
     0xfafe0002,    //  ConfigValue32(value32=4210950146)
-    0x04fe0000,    //  ConfigValue32(value32=83755008)
+    0xfcfe0000,    //  ConfigValue32(value32=4244504576)
     0x020200f8,    //  ConfigValue32(value32=33685752)
-    0x0000f602,    //  ConfigValue32(value32=62978)
-    0x00f40000,    //  ConfigValue32(value32=15990784)
-    0xf2fefefe,    //  ConfigValue32(value32=4076797694)
-    0xfcfcfc00,    //  ConfigValue32(value32=4244438016)
+    0x0000f6fa,    //  ConfigValue32(value32=63226)
+    0x00f4f800,    //  ConfigValue32(value32=16054272)
+    0xf2f6fefe,    //  ConfigValue32(value32=4076273406)
+    0xf4fcfc00,    //  ConfigValue32(value32=4110220288)
     0x060400f0,    //  ConfigValue32(value32=100925680)
-    0x02000c04,    //  ConfigValue32(value32=33557508)
-    0x000a0204,    //  ConfigValue32(value32=655876)
-    0x08000200,    //  ConfigValue32(value32=134218240)
-    0x00fc0000,    //  ConfigValue32(value32=16515072)
-    0xfafe00fc,    //  ConfigValue32(value32=4210950396)
-    0x0000fafe     //  ConfigValue32(value32=64254)
+    0x02000c0c,    //  ConfigValue32(value32=33557516)
+    0x000a0a04,    //  ConfigValue32(value32=657924)
+    0x08080200,    //  ConfigValue32(value32=134742528)
+    0x06000200,    //  ConfigValue32(value32=100663808)
+    0x00020006,    //  ConfigValue32(value32=131078)
+    0x0000fa02,    //  ConfigValue32(value32=64002)
+    0x00f800fe,    //  ConfigValue32(value32=16253182)
+    0xf6fe0202,    //  ConfigValue32(value32=4143841794)
+    0xfc000000,    //  ConfigValue32(value32=4227858432)
+    0xfe0200f4,    //  ConfigValue32(value32=4261544180)
+    0x0000f2fa,    //  ConfigValue32(value32=62202)
+    0x00f0f8fc,    //  ConfigValue32(value32=15792380)
+    0xeef6fafe     //  ConfigValue32(value32=4009163518)
 };
 
 // DeltaTable for BZ, ChannelPlanID 2
-// Size in bytes: 64
+// Size in bytes: 76
 const uint32_t wisun_delta_table_BZ_from_ChannelPlanID2[] =
 {
-    0x0000000f,    //  ConfigSegment(length=15, feature_mask=0, inverted=False, compound=False)
-    0x0030900d,    //  ConfigRegion(length=14, operation=<ConfigRegionOperation.Par_Reference_32bit: 9>, address=48)
+    0x00000012,    //  ConfigSegment(length=18, feature_mask=0, inverted=False, compound=False)
+    0x00309010,    //  ConfigRegion(length=17, operation=<ConfigRegionOperation.Par_Reference_32bit: 9>, address=48)
     0x02000064,    //  ConfigValue32(value32=33554532)
     0x00000804,    //  ConfigValue32(value32=2052)
     0x000400fe,    //  ConfigValue32(value32=262398)
@@ -89,19 +96,22 @@ const uint32_t wisun_delta_table_BZ_from_ChannelPlanID2[] =
     0x00000404,    //  ConfigValue32(value32=1028)
     0x00000000,    //  ConfigValue32(value32=0)
     0xfc040200,    //  ConfigValue32(value32=4228121088)
-    0x04fe0000,    //  ConfigValue32(value32=83755008)
+    0xfcfe0000,    //  ConfigValue32(value32=4244504576)
     0x000000f8,    //  ConfigValue32(value32=248)
-    0x0000f400,    //  ConfigValue32(value32=62464)
-    0x00080002,    //  ConfigValue32(value32=524290)
-    0xfc00fc00     //  ConfigValue32(value32=4227922944)
+    0x0000f4f8,    //  ConfigValue32(value32=62712)
+    0x00080802,    //  ConfigValue32(value32=526338)
+    0xf800fe00,    //  ConfigValue32(value32=4160814592)
+    0xfc000000,    //  ConfigValue32(value32=4227858432)
+    0xfc0000f4,    //  ConfigValue32(value32=4227858676)
+    0x0000f0f8     //  ConfigValue32(value32=61688)
 };
 
 // DeltaTable for BZ, ChannelPlanID 3
-// Size in bytes: 40
+// Size in bytes: 56
 const uint32_t wisun_delta_table_BZ_from_ChannelPlanID3[] =
 {
-    0x00000009,    //  ConfigSegment(length=9, feature_mask=0, inverted=False, compound=False)
-    0x00309007,    //  ConfigRegion(length=8, operation=<ConfigRegionOperation.Par_Reference_32bit: 9>, address=48)
+    0x0000000d,    //  ConfigSegment(length=13, feature_mask=0, inverted=False, compound=False)
+    0x0030900b,    //  ConfigRegion(length=12, operation=<ConfigRegionOperation.Par_Reference_32bit: 9>, address=48)
     0x00020064,    //  ConfigValue32(value32=131172)
     0x00000602,    //  ConfigValue32(value32=1538)
     0x00000400,    //  ConfigValue32(value32=1024)
@@ -109,7 +119,11 @@ const uint32_t wisun_delta_table_BZ_from_ChannelPlanID3[] =
     0x00000000,    //  ConfigValue32(value32=0)
     0x00020000,    //  ConfigValue32(value32=131072)
     0x0000fafe,    //  ConfigValue32(value32=64254)
-    0x00f40000     //  ConfigValue32(value32=15990784)
+    0x00f4f800,    //  ConfigValue32(value32=16054272)
+    0x06060002,    //  ConfigValue32(value32=101056514)
+    0x02000200,    //  ConfigValue32(value32=33554944)
+    0x000000fa,    //  ConfigValue32(value32=250)
+    0x0000f4fc     //  ConfigValue32(value32=62716)
 };
 
 /*****************************************
@@ -162,7 +176,7 @@ int16_t get_wisun_delta_table_baseindex_BZ(uint16_t channelPlanId, uint16_t chan
                 case 65: return 100;
                 case 66: return 105;
                 case 67: return 110;
-                case 68: return 40;
+                case 68: return 115;
                 case 69: return 45;
                 case 70: return 50;
                 case 71: return 55;
@@ -216,13 +230,13 @@ int16_t get_wisun_delta_table_baseindex_BZ(uint16_t channelPlanId, uint16_t chan
                 case 119: return 55;
                 case 120: return 60;
                 case 121: return 65;
-                case 122: return 10;
-                case 123: return 15;
-                case 124: return 20;
-                case 125: return 25;
-                case 126: return 30;
-                case 127: return 115;
-                case 128: return 120;
+                case 122: return 120;
+                case 123: return 125;
+                case 124: return 130;
+                case 125: return 135;
+                case 126: return 140;
+                case 127: return 145;
+                case 128: return 150;
                 // Invalid channel for BZ, ChannelPlanID 1
                 default: return WISUN_DELTA_TABLE_BASEINDEX_INVALID;
             }
@@ -269,9 +283,9 @@ int16_t get_wisun_delta_table_baseindex_BZ(uint16_t channelPlanId, uint16_t chan
                 case 58: return 20;
                 case 59: return 25;
                 case 60: return 30;
-                case 61: return 5;
-                case 62: return 10;
-                case 63: return 50;
+                case 61: return 50;
+                case 62: return 55;
+                case 63: return 60;
                 // Invalid channel for BZ, ChannelPlanID 2
                 default: return WISUN_DELTA_TABLE_BASEINDEX_INVALID;
             }
@@ -286,7 +300,7 @@ int16_t get_wisun_delta_table_baseindex_BZ(uint16_t channelPlanId, uint16_t chan
                 case 5: return 5;
                 case 6: return 20;
                 case 7: return 25;
-                case 22: return 10;
+                case 22: return 30;
                 case 23: return 15;
                 case 24: return 0;
                 case 25: return 5;
@@ -304,8 +318,8 @@ int16_t get_wisun_delta_table_baseindex_BZ(uint16_t channelPlanId, uint16_t chan
                 case 37: return 5;
                 case 38: return 10;
                 case 39: return 15;
-                case 40: return 0;
-                case 41: return 5;
+                case 40: return 35;
+                case 41: return 40;
                 // Invalid channel for BZ, ChannelPlanID 3
                 default: return WISUN_DELTA_TABLE_BASEINDEX_INVALID;
             }
@@ -521,8 +535,6 @@ int16_t get_wisun_channel_from_frequency_BZ(uint16_t channelPlanId, uint32_t fre
                 case 904400: return 2;
                 case 905200: return 3;
                 case 906000: return 4;
-                case 906800: return 5;
-                case 915600: return 16;
                 case 916400: return 17;
                 case 917200: return 18;
                 case 918000: return 19;
@@ -537,7 +549,6 @@ int16_t get_wisun_channel_from_frequency_BZ(uint16_t channelPlanId, uint32_t fre
                 case 925200: return 28;
                 case 926000: return 29;
                 case 926800: return 30;
-                case 927600: return 31;
                 // Invalid frequency for BZ, ChannelPlanID 4
                 default: return WISUN_CHANNEL_INVALID;
             }
@@ -556,7 +567,6 @@ int16_t get_wisun_channel_from_frequency_BZ(uint16_t channelPlanId, uint32_t fre
                 case 923600: return 17;
                 case 924800: return 18;
                 case 926000: return 19;
-                case 927200: return 20;
                 // Invalid frequency for BZ, ChannelPlanID 5
                 default: return WISUN_CHANNEL_INVALID;
             }
@@ -755,8 +765,6 @@ uint32_t get_wisun_frequency_from_channel_BZ(uint16_t channelPlanId, int16_t cha
                 case 2: return 904400;
                 case 3: return 905200;
                 case 4: return 906000;
-                case 5: return 906800;
-                case 16: return 915600;
                 case 17: return 916400;
                 case 18: return 917200;
                 case 19: return 918000;
@@ -771,7 +779,6 @@ uint32_t get_wisun_frequency_from_channel_BZ(uint16_t channelPlanId, int16_t cha
                 case 28: return 925200;
                 case 29: return 926000;
                 case 30: return 926800;
-                case 31: return 927600;
                 // Invalid channel for BZ, ChannelPlanID 4
                 default: return WISUN_FREQ_INVALID;
             }
@@ -790,7 +797,6 @@ uint32_t get_wisun_frequency_from_channel_BZ(uint16_t channelPlanId, int16_t cha
                 case 17: return 923600;
                 case 18: return 924800;
                 case 19: return 926000;
-                case 20: return 927200;
                 // Invalid channel for BZ, ChannelPlanID 5
                 default: return WISUN_FREQ_INVALID;
             }

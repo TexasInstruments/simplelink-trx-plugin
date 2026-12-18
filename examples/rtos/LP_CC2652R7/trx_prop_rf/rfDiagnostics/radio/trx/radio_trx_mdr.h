@@ -66,10 +66,12 @@ extern uint8_t getMappingTableIdx(uint8_t region, uint8_t modem,
  *
  * @param[in] region Current region that the device is operating in.
  * @param[in] phyIndex Current base phy index into the phy table.
+ * @param[out] hash Hash of the Delta Config Array.
  *
  * @return Delta Config Array for MDR Frequency hopping on RX.
  */
-extern const uint32_t* getDeltaConfig(uint8_t region, uint8_t phyIndex);
+extern const uint32_t* getDeltaConfig(uint8_t region, uint8_t phyIndex, 
+                                      uint32_t *hash);
 
 /**
  * Returns the Base Index for a specific Channel Plan when using MDR Frequency

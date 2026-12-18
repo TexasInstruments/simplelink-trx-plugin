@@ -81,6 +81,92 @@ For every FSK packet received, the red LED is toggled.</p>
 If you are using the BP-CC140xP-9-FE as the evaluation board for the CC140x device, the frequency range to use in the examples must be 902-928 MHz.
 These limitations are due to the presence of a SAW filter which limit the frequency range on RX.</p>
 
+<h2>Supported TRX Devices and Boards</h2>
+
+<p>The example is built for the host LaunchPad. The build cannot detect which TRX device or
+BoosterPack is attached, so check that your combination is supported before running it.</p>
+
+<table>
+<thead>
+<tr>
+  <th>TRX device</th>
+  <th>Supported</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>CC1407P</td>
+  <td>Yes</td>
+</tr>
+<tr>
+  <td>CC1404P</td>
+  <td>Yes</td>
+</tr>
+<tr>
+  <td>CC1402P</td>
+  <td>No, CC1402P does not support SUN O-QPSK</td>
+</tr>
+</tbody>
+</table>
+
+<p>PHY used: Dual protocol SUN O-QPSK / 2-GFSK, 100 kcps / 38.4 kbps (<code>rcl_settings_dualrx_sun_oqpsk_2gfsk38p4kbps</code>).</p>
+
+<p>The project contains RF settings for two BoosterPacks:</p>
+
+<table>
+<thead>
+<tr>
+  <th>Folder</th>
+  <th>Exported for</th>
+  <th>Built by default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>rfconfig/BP_CC140XP_X_FE</code></td>
+  <td>CC1407P on BP-CC140XP-X-FE</td>
+  <td>Yes</td>
+</tr>
+<tr>
+  <td><code>rfconfig/BP_CC140XP_89_DF</code></td>
+  <td>CC1404P on BP-CC140XP-89-DF</td>
+  <td>No (excluded from build)</td>
+</tr>
+</tbody>
+</table>
+
+<p>BP-CC140XP-89-DF does not support CC1407P. For any other device and board combination, export the
+same PHY for your device and board with SmartRF Studio 8 and replace the files.</p>
+
+<p>Settings includes for each BoosterPack:</p>
+
+<table>
+<thead>
+<tr>
+  <th>BP_CC140XP_X_FE (default)</th>
+  <th>BP_CC140XP_89_DF</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>rcl_settings_dualrx_sun_oqpsk_2gfsk38p4kbps_hash.h</code></td>
+  <td><code>rcl_settings_dualrx_sun_oqpsk_2gfsk38p4kbps_hash.h</code></td>
+</tr>
+</tbody>
+</table>
+
+<p>To run the example on BP-CC140XP-89-DF:</p>
+
+<ol>
+<li>Change the settings include in the example source to the BP_CC140XP_89_DF file (see the table above).</li>
+<li>Exclude the <code>rfconfig/BP_CC140XP_X_FE/*.c</code> files from the build and add the
+<code>rfconfig/BP_CC140XP_89_DF/*.c</code> files. Both folders define the same symbols, so only one
+folder can be built. In CCS, right-click the file and select "Exclude from Build". With the
+makefile, edit the <code>OBJECTS</code> list and the matching build rule.</li>
+<li>The DIO setup in <code>TRX_DeviceConfigData</code> (<code>DIO2_HIGH_PA</code>, <code>DIO3_LOW_PA_AND_LNA</code>) matches the
+BP-CC140XP-X-FE front end. Check it against the BP-CC140XP-89-DF documentation.</li>
+</ol>
+
 <h2>Example Usage</h2>
 
 <p>Run the example. On another board, run the Dual Protocol Packet TX example,
@@ -98,7 +184,7 @@ to visually confirm reception from both protocols.</p>
 <ol>
 <li>Initializes and gets access to the radio via the TRX Host RF Driver's TRX_Host_open API</li>
 <li>Erases non-volatile storage on the TRX to ensure a clean configuration state</li>
-<li>Sets the RF mode to Proprietary FSK using TRX_Host_utilSetRfMode API</li>
+<li>Stores the device configuration (DIOs, clock, power mode and RF mode set to Proprietary FSK) using TRX_Host_storeDeviceConfig API</li>
 <li>Stores the dual-protocol PHY configuration (supporting both FSK and OQPSK) to the TRX</li>
 <li>Persists the configuration to non-volatile memory</li>
 <li>Explicitly configures a dual RX command including:

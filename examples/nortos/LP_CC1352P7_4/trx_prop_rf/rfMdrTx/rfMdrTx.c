@@ -39,501 +39,382 @@
  
  *****************************************************************************/
 
-// Includes
-// Standard C Libraries
+/***** Includes *****/
+
+/* Standard C Libraries */
 #include <unistd.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
 #include <stdbool.h>
 
-// TI Drivers
+/* TI Drivers */
 #include <ti/drivers/GPIO.h>
 #include <ti/drivers/dpl/SemaphoreP.h>
 #include <ti/drivers/Power.h>
 #include <ti/drivers/power/PowerCC26XX.h>
 
-// Board Header files
+/* Board Header files */
 #include "ti_drivers_config.h"
 
-// TRX RF Header files
+/* TRX RF Header files */
 #include <ti/trx/TRX.h>
 #include <ti/trx/host/trx_host.h>
 #include <ti/trx/host/hal/platform.h>
-#include <ti/trx/wisun/wisun_delta_tables_JP.h>
 
-/* LRF register configurations */
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_wisun.h"
-#define RF_CONFIG_SIZE (LRF_mainRegConfig_wisun_byteCount)
-#define RF_CONFIG_PTR  ((uint8_t *)LRF_mainRegConfig_wisun)
-#define FE_CONFIG_SIZE (LRF_frontendRegConfig_wisun_byteCount)
-#define FE_CONFIG_PTR  ((uint8_t *)LRF_frontendRegConfig_wisun)
+/***** Region selection *****/
 
 /*
- * Select PHY for the MDR Header (Modem and Option Mask)
- * The option mask for the header can be found in the rcl_settings_<PHY>.h file
+ * Select the Wi-SUN region. This is the only change needed to run the example in another region.
+ * The MDR TX and MDR RX examples must use the same region.
  */
+#define WISUN_REGION_JP             (0U)    // Japan
+#define WISUN_REGION_EU1            (1U)    // Europe 1
+#define WISUN_REGION_NA             (2U)    // North America
+#define WISUN_REGION_BZ             (3U)    // Brazil
 
-#define MDR_HEADER_OPTION_MASK      TRX_PHY_FEATURE_FSK_MODE_2B_WISUN
-
-/* Select modem for the MDR Header is always TRX_RadioCommand_Modem_FSK */
-#define MDR_HEADER_MODEM            TRX_RadioCommand_Modem_FSK
-
-/*
- * Select MDR Header channel
- * Can be in the range:
- * MDR_HEADER_OPTION_MASK = TRX_PHY_FEATURE_FSK_MODE_2B_WISUN ->  3 < MDR_HEADER_CHANNEL < 18 (ChannelPlanID 22)
- * MDR_HEADER_OPTION_MASK = TRX_PHY_FEATURE_FSK_MODE_4B_WISUN ->  2 < MDR_HEADER_CHANNEL < 12 (ChannelPlanID 23)
- */
-#define MDR_HEADER_CHANNEL          10
-//------------------------------------------------------------------------------
-
-/*
- * Select PHY for the MDR Packet (Modem and Option Mask)
- * The option mask for the header can be found in the rcl_settings_<PHY>.h file
- */
-#ifdef TRX_CC1407
-#define MDR_PACKET_OPTION_MASK      TRX_PHY_FEATURE_OFDM_OPTION_4MCS26_WISUN
-#else
-#define MDR_PACKET_OPTION_MASK      TRX_PHY_FEATURE_OFDM_OPTION_4_WISUN
+/* Can also be set from the build, e.g. -DWISUN_REGION=WISUN_REGION_EU1 */
+#ifndef WISUN_REGION
+#define WISUN_REGION                WISUN_REGION_JP
 #endif
 
-/* Select modem for the MDR Packet */
+/*
+ * The region selects:
+ *  - The RF configuration (rcl_settings_wisun*.c) and its MDR mapping table
+ *  - The delta tables (wisun_delta_tables_<region>.c) and the *_<region>() channel plan helper functions
+ *  - Default PHYs and MDR header channel that are valid in that region. To use another PHY or channel,
+ *    change the defaults of the selected region below. The option masks must be in the MDR mapping table
+ *    of the region, i.e. one of the options listed for the region.
+ *
+ * The register configurations and the delta table are only written to the TRX NV memory when their hash
+ * does not match what is already stored, so the TRX does not need to be erased when changing the region.
+ */
+#if WISUN_REGION == WISUN_REGION_JP
+/*
+ * Japan, rcl_settings_wisun.h
+ *
+ * MDR header (FSK)                   ChannelPlanID   Frequency [MHz]  MDR_HEADER_CHANNEL x
+ *  - TRX_PHY_FEATURE_FSK_MODE_1B     21              920.6 + 0.2*x    <9, 37>
+ *  - TRX_PHY_FEATURE_FSK_MODE_2B     22              920.9 + 0.4*x    <4, 17>
+ *  - TRX_PHY_FEATURE_FSK_MODE_3      22              920.9 + 0.4*x    <4, 17>
+ *  - TRX_PHY_FEATURE_FSK_MODE_4B     23              920.8 + 0.6*x    <3, 11>
+ *  - TRX_PHY_FEATURE_FSK_MODE_5      23              920.8 + 0.6*x    <3, 11>
+ *
+ * MDR packet: any FSK PHY above, or OFDM (CC1407P only)
+ *  - TRX_PHY_FEATURE_OFDM_OPTION_2         ChannelPlanID 24
+ *  - TRX_PHY_FEATURE_OFDM_OPTION_3MCS16    ChannelPlanID 22
+ *  - TRX_PHY_FEATURE_OFDM_OPTION_4MCS26    ChannelPlanID 21
+ */
+#include "wisun/wisun_delta_tables_JP_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_hash.h"
+#define WISUN_REGION_FN(fn)             fn##_JP
+#define RF_CONFIG_PTR                   ((uint8_t *)LRF_mainRegConfig)
+#define RF_CONFIG_SIZE                  (LRF_mainRegConfig_byteCount)
+#define RF_CONFIG_HASH                  (LRF_mainRegConfig_HASH)
+#define FE_CONFIG_PTR                   ((uint8_t *)LRF_frontendRegConfig)
+#define FE_CONFIG_SIZE                  (LRF_frontendRegConfig_byteCount)
+#define FE_CONFIG_HASH                  (LRF_frontendRegConfig_HASH)
+#define MDR_MAPPING_TABLE               (&TRX_wisunMdrMappingTable)
+#define MDR_HEADER_OPTION_MASK          TRX_PHY_FEATURE_FSK_MODE_2B
+#define MDR_HEADER_CHANNEL              (10U)
+#define MDR_PACKET_OPTION_MASK          TRX_PHY_FEATURE_OFDM_OPTION_3MCS16
+
+#elif WISUN_REGION == WISUN_REGION_EU1
+/*
+ * Europe 1, rcl_settings_wisun_eu.h
+ *
+ * MDR header (FSK)                       ChannelPlanID   Frequency [MHz]  MDR_HEADER_CHANNEL x
+ *  - TRX_PHY_FEATURE_FSK_MODE_1A_WISUN_EU    32              863.1 + 0.1*x    <0, 54>, <57, 60>, <64>, <67, 68>
+ *
+ * MDR packet: the FSK PHY above, or OFDM (CC1407P only)
+ *  - TRX_PHY_FEATURE_OFDM_OPTION_4MCS26_WISUN_EU   ChannelPlanID 33
+ */
+#include "wisun/wisun_delta_tables_EU1_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_eu_hash.h"
+#define WISUN_REGION_FN(fn)             fn##_EU1
+#define RF_CONFIG_PTR                   ((uint8_t *)LRF_mainRegConfig_wisunEu)
+#define RF_CONFIG_SIZE                  (LRF_mainRegConfig_wisunEu_byteCount)
+#define RF_CONFIG_HASH                  (LRF_mainRegConfig_wisunEu_HASH)
+#define FE_CONFIG_PTR                   ((uint8_t *)LRF_frontendRegConfig_wisunEu)
+#define FE_CONFIG_SIZE                  (LRF_frontendRegConfig_wisunEu_byteCount)
+#define FE_CONFIG_HASH                  (LRF_frontendRegConfig_wisunEu_HASH)
+#define MDR_MAPPING_TABLE               (&TRX_wisunMdrMappingTable_wisunEu)
+#define MDR_HEADER_OPTION_MASK          TRX_PHY_FEATURE_FSK_MODE_1A_WISUN_EU
+#define MDR_HEADER_CHANNEL              (10U)
+#define MDR_PACKET_OPTION_MASK          TRX_PHY_FEATURE_OFDM_OPTION_4MCS26_WISUN_EU
+
+#elif WISUN_REGION == WISUN_REGION_NA
+/*
+ * North America, rcl_settings_wisun_na.h
+ *
+ * MDR header (FSK)                       ChannelPlanID   Frequency [MHz]  MDR_HEADER_CHANNEL x
+ *  - TRX_PHY_FEATURE_FSK_MODE_1B_WISUN_NA    1               902.2 + 0.2*x    <0, 128>
+ *  - TRX_PHY_FEATURE_FSK_MODE_3_WISUN_NA     2               902.4 + 0.4*x    <0, 63>
+ *
+ * MDR packet: any FSK PHY above, or OFDM (CC1407P only)
+ *  - TRX_PHY_FEATURE_OFDM_OPTION_1_WISUN_NA        ChannelPlanID 5
+ *  - TRX_PHY_FEATURE_OFDM_OPTION_2_WISUN_NA        ChannelPlanID 4
+ *  - TRX_PHY_FEATURE_OFDM_OPTION_3MCS16_WISUN_NA   ChannelPlanID 2
+ *  - TRX_PHY_FEATURE_OFDM_OPTION_4MCS26_WISUN_NA   ChannelPlanID 1
+ */
+#include "wisun/wisun_delta_tables_NA_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_na_hash.h"
+#define WISUN_REGION_FN(fn)             fn##_NA
+#define RF_CONFIG_PTR                   ((uint8_t *)LRF_mainRegConfig_wisunNa)
+#define RF_CONFIG_SIZE                  (LRF_mainRegConfig_wisunNa_byteCount)
+#define RF_CONFIG_HASH                  (LRF_mainRegConfig_wisunNa_HASH)
+#define FE_CONFIG_PTR                   ((uint8_t *)LRF_frontendRegConfig_wisunNa)
+#define FE_CONFIG_SIZE                  (LRF_frontendRegConfig_wisunNa_byteCount)
+#define FE_CONFIG_HASH                  (LRF_frontendRegConfig_wisunNa_HASH)
+#define MDR_MAPPING_TABLE               (&TRX_wisunMdrMappingTable_wisunNa)
+#define MDR_HEADER_OPTION_MASK          TRX_PHY_FEATURE_FSK_MODE_1B_WISUN_NA
+#define MDR_HEADER_CHANNEL              (10U)
+#define MDR_PACKET_OPTION_MASK          TRX_PHY_FEATURE_OFDM_OPTION_3MCS16_WISUN_NA
+
+#elif WISUN_REGION == WISUN_REGION_BZ
+/*
+ * Brazil, rcl_settings_wisun_bz.h
+ *
+ * MDR header (FSK)                       ChannelPlanID   Frequency [MHz]  MDR_HEADER_CHANNEL x
+ *  - TRX_PHY_FEATURE_FSK_MODE_1B_WISUN_BZ    1               902.2 + 0.2*x    <0, 25>, <65, 128>
+ *  - TRX_PHY_FEATURE_FSK_MODE_3_WISUN_BZ     2               902.4 + 0.4*x    <0, 11>, <33, 63>
+ *
+ * MDR packet: any FSK PHY above, or OFDM (CC1407P only)
+ *  - TRX_PHY_FEATURE_OFDM_OPTION_1_WISUN_BZ        ChannelPlanID 5
+ *  - TRX_PHY_FEATURE_OFDM_OPTION_2_WISUN_BZ        ChannelPlanID 4
+ *  - TRX_PHY_FEATURE_OFDM_OPTION_3MCS16_WISUN_BZ   ChannelPlanID 2
+ *  - TRX_PHY_FEATURE_OFDM_OPTION_4MCS26_WISUN_BZ   ChannelPlanID 1
+ */
+#include "wisun/wisun_delta_tables_BZ_hash.h"
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_bz_hash.h"
+#define WISUN_REGION_FN(fn)             fn##_BZ
+#define RF_CONFIG_PTR                   ((uint8_t *)LRF_mainRegConfig_wisunBz)
+#define RF_CONFIG_SIZE                  (LRF_mainRegConfig_wisunBz_byteCount)
+#define RF_CONFIG_HASH                  (LRF_mainRegConfig_wisunBz_HASH)
+#define FE_CONFIG_PTR                   ((uint8_t *)LRF_frontendRegConfig_wisunBz)
+#define FE_CONFIG_SIZE                  (LRF_frontendRegConfig_wisunBz_byteCount)
+#define FE_CONFIG_HASH                  (LRF_frontendRegConfig_wisunBz_HASH)
+#define MDR_MAPPING_TABLE               (&TRX_wisunMdrMappingTable_wisunBz)
+#define MDR_HEADER_OPTION_MASK          TRX_PHY_FEATURE_FSK_MODE_1B_WISUN_BZ
+#define MDR_HEADER_CHANNEL              (10U)
+#define MDR_PACKET_OPTION_MASK          TRX_PHY_FEATURE_OFDM_OPTION_3MCS16_WISUN_BZ
+
+#else
+#error "Unsupported WISUN_REGION"
+#endif
+
+/***** Defines *****/
+
+/* Modem for the MDR Header is always TRX_RadioCommand_Modem_FSK */
+#define MDR_HEADER_MODEM            TRX_RadioCommand_Modem_FSK
+
+/* Select modem for the MDR Packet. Must match MDR_PACKET_OPTION_MASK (FSK or OFDM option) */
 #define MDR_PACKET_MODEM            TRX_RadioCommand_Modem_OFDM
 
-/* Select the rate for the MDR Packet */
-#define MDR_PACKET_RATE  TRX_PayloadHeader_SunOFDM_Rate_MCS4
-//------------------------------------------------------------------------------
+/* Highest channel number in the channel plans of the supported regions */
+#define WISUN_MAX_CHANNEL           (128)
 
-// Application specific defines
+/*
+ * Select the rate for the MDR Packet
+ * If MDR_PACKET_MODEM = TRX_RadioCommand_Modem_FSK, then MDR_PACKET_RATE must be 0
+ */
+#define MDR_PACKET_RATE             TRX_PayloadHeader_SunOFDM_Rate_MCS2
+
+/* Application specific defines */
 #define TX_PAYLOAD_LENGTH           (10U)       // Number of payload bytes to be sent
-#define NUMBER_OF_PACKETS           (100U) 	    // Number of packet to be sent every time the button is pushed
-#define PACKET_INTERVAL             (100000U)   // Delay between packets in us
+#define PACKET_INTERVAL             (500000U)   // Delay between packets in us
 
-// Derived defines (not to be changed)
-#define TX_PACKET_LENGTH            (sizeof(TRX_PayloadHeader) + TX_PAYLOAD_LENGTH) // Do not change
+/* Derived defines (not to be changed) */
+#define TX_PACKET_LENGTH            (sizeof(TRX_PayloadHeader) + TX_PAYLOAD_LENGTH)
 
-// ID of the PHY configuration on the TRX. Can be anything in the range 1, TRX_MAX_CONFIGURATIONS inclusive
-#define RF_CONFIG_ID                 (1U)
-#define DELTA_TABLE_CONFIG_ID        (2U)
+/* ID of the PHY configuration on the TRX. Can be anything in the range 1, TRX_MAX_CONFIGURATIONS inclusive */
+#define RF_CONFIG_ID                (1U)
+#define DELTA_TABLE_CONFIG_ID       (2U)
 
-// ID of the MDR header and packet data payload on the TRX. Can be anything in the range 0, TRX_MAX_STREAMS inclusive
-#define MDR_HEADER_STREAM_ID         (0U)
-#define MDR_PACKET_STREAM_ID         (1U)
+/* ID of the MDR header and packet data payload on the TRX. Can be anything in the range 0, TRX_MAX_STREAMS inclusive */
+#define MDR_HEADER_STREAM_ID        (0U)
+#define MDR_PACKET_STREAM_ID        (1U)
 
-// Slots for the MDR commands on the TRX. Can be anything in the range 0, TRX_MAX_NUM_COMMANDS excluding TRX_MAX_NUM_COMMANDS
-#define CMD_TX_MDR_HEADER_SLOT       (0U)
-#define CMD_TX_MDR_PACKET_SLOT       (1U)
+/* Slots for the MDR commands on the TRX. Can be anything in the range 0, TRX_MAX_NUM_COMMANDS excluding TRX_MAX_NUM_COMMANDS */
+#define CMD_TX_MDR_HEADER_SLOT      (0U)
+#define CMD_TX_MDR_PACKET_SLOT      (1U)
 
-// Reference of the Front End (FE) configuration on the TRX. Can be any 32-bit value
-#define FE_CONFIG_REFERENCE (0xFEFEFEFE)
+/***** Variable Declarations *****/
 
-// Reference of the PHY configuration on the TRX. Can be any 32-bit value
-#define RF_CONFIG_REFERENCE (0xF000000D)
-
-// Reference of the frequency delta configuration on the TRX. Can be any 32-bit value
-#define DELTA_CONFIG_REFERENCE (0xDE1ADE1A)
-
-// Variable declarations
-
-// Radio commands
+/* Radio commands */
 typedef struct MDR_cmds_t
 {
     TRX_Request_CommandStore cmdTxMdrHeader;
     TRX_Request_CommandStore cmdTxMdrPacket;
 } MDR_cmds;
 
-// The following chain is used in this example:
-// cmdTxMdrHeader -> cmdTxMdrPacket
+/*
+ * The following chain is used in this example:
+ * cmdTxMdrHeader -> cmdTxMdrPacket
+ */
 
-// TX packets
+/* TX packets */
 uint8_t txMdrHeader[sizeof(TRX_PayloadHeader)] = {0, 0, 0, 0};  // TRX_PayloadHeader
                                                                 // Init the Header to 0
 uint8_t txMdrPacket[TX_PACKET_LENGTH] = {0, 0, 0, 0};           // TRX_PayloadHeader + payload
                                                                 // Init the Header to 0
-
-volatile bool resetTrx = false;
-volatile bool eraseNv = false;
-
 uint16_t sequenceNumber = 0U;
 
-// Debug
-uint8_t eventLastCmdDoneTx = 0U;
-uint8_t eventCmdDoneTx = 0U;
-uint8_t eventUnassigned = 0U;
-uint8_t eventCmdSubmitted = 0U;
-uint8_t eventConfigSubmitted = 0U;
-uint8_t eventStreamSubmitted = 0U;
-uint8_t eventUtilSubmitted = 0U;
-uint8_t eventStopSubmitted = 0U;
-uint8_t eventError = 0U;
+/* Semaphore signaling configurations were submitted to the TRX */
+SemaphoreP_Handle configSem;
 
-uint32_t packetSent = 0U;
+/* Semaphore signaling device configuration store was completed on the TRX */
+SemaphoreP_Handle deviceConfigStoreCompleteSem;
 
-SemaphoreP_Handle configSemaphore;
-SemaphoreP_Handle txSemaphore;
-SemaphoreP_Handle buttonSemaphore;
-SemaphoreP_Handle storeDeviceConfigCompleteSem;
+/* Semaphore signaling a completed command store on the TRX */
+SemaphoreP_Handle cmdStoreCompleteSem;
+
+/* Semaphore signaling a completed stream store on the TRX */
+SemaphoreP_Handle streamStoreCompleteSem;
+
+/* Semaphore signaling the last command in the chain is done on the TRX and the status is available to read */
+SemaphoreP_Handle finalCmdStatusSem;
+
+/***** Prototypes *****/
+
+static uint8_t getMdrHeaderIdx(const TRX_WisunMdrMappingTable *map);
+static int16_t getMdrHeaderChannelPlanId(const TRX_WisunMdrMappingTable *map, uint8_t mdrHeaderIdx);
+
+static uint8_t getMdrPacketIdx(const TRX_WisunMdrMappingTable *map);
+static int16_t getMdrPacketChannelPlanId(const TRX_WisunMdrMappingTable *map, uint8_t mdrPacketIdx);
+
+static uint32_t getMdrPacketTxFrequency(int16_t mdrPacketChannelPlanId, int32_t mdrHeaderTxFrequency);
+
+static void setupCmdMdrTxHdr(TRX_Request_CommandStore *pCmdMdrTxHeader, int32_t mdrHeaderTxFrequency, uint16_t newPhyId);
+static void setupCmdMdrTxPacket(TRX_Request_CommandStore *pCmdMdrTxPacket, int32_t mdrPacketTxFrequency);
+
+static int16_t getCurrentMdrHeaderChannelPlanId(void);
+
+static void setupMdrTx(TRX_Host_Handle handle, MDR_cmds *pCmds);
 
 static void generalCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
                             TRX_Request *request, uint64_t events, uintptr_t arg);
-static void storeDeviceConfigCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
-                            TRX_Request *request, uint64_t events, uintptr_t arg);
 static void configCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
                            TRX_Request *request, uint64_t events, uintptr_t arg);
+static void storeDeviceConfigCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
+                                      TRX_Request *request, uint64_t events, uintptr_t arg);
 static void txCallback(TRX_Host_Handle handle, uintptr_t pCmdOrData,
                        TRX_Request *request, uint64_t events, uintptr_t arg);
-static void buttonCallback(uint_least8_t index);
-static uint8_t getMdrHeaderIdx(TRX_WisunMdrMappingTable *map);
-static uint8_t getMdrPacketIdx(TRX_WisunMdrMappingTable *map);
-static int16_t getMdrHeaderChannelPlanId(TRX_WisunMdrMappingTable *map, uint8_t mdrHeaderIdx);
-static int16_t getMdrPacketChannelPlanId(TRX_WisunMdrMappingTable *map, uint8_t mdrPacketIdx);
-static uint32_t getMdrPacketTxFrequency(int16_t mdrPacketChannelPlanId, int32_t mdrHeaderTxFrequency);
-static void setupCmdMdrTxHdr(TRX_Request_CommandStore *pCmdMdrTxHeader, int32_t mdrHeaderTxFrequency, uint16_t newPhyId);
-static void setupCmdMdrTxPacket(TRX_Request_CommandStore *pCmdMdrTxPacket, int32_t mdrPacketTxFrequency);
-static TRX_Host_Handle setupTrxForMdrTx(MDR_cmds *pCmds);
 
+/***** Function Definitions *****/
 
-
-//------------------------------------------------------------------------------
-void *mainThread(void *arg0)
+static uint8_t getMdrHeaderIdx(const TRX_WisunMdrMappingTable *map)
 {
-    //--------------------------------------------------------------------------
-    // Configure the LED pins and turn it off
-    GPIO_setConfig(CONFIG_GPIO_GLED, GPIO_CFG_OUT_STD | GPIO_CFG_OUT_LOW);
-    GPIO_setConfig(CONFIG_GPIO_RLED, GPIO_CFG_OUT_STD | GPIO_CFG_OUT_LOW);
-
-    GPIO_write(CONFIG_GPIO_GLED, CONFIG_GPIO_LED_OFF);
-    GPIO_write(CONFIG_GPIO_RLED, CONFIG_GPIO_LED_OFF);
-    //--------------------------------------------------------------------------
-
-    //--------------------------------------------------------------------------
-    // Init the semaphores
-    SemaphoreP_Params semParamsConfig;
-    SemaphoreP_Params_init(&semParamsConfig);
-    configSemaphore = SemaphoreP_create(0, &semParamsConfig);
-
-    SemaphoreP_Params semParamsTx;
-    SemaphoreP_Params_init(&semParamsTx);
-    txSemaphore = SemaphoreP_create(0, &semParamsTx);
-
-    SemaphoreP_Params semParamsButton;
-    SemaphoreP_Params_init(&semParamsButton);
-    buttonSemaphore = SemaphoreP_create(0, &semParamsButton);
-
-    SemaphoreP_Params semParamsStoreDeviceConfig;
-    SemaphoreP_Params_init(&semParamsStoreDeviceConfig);
-    storeDeviceConfigCompleteSem = SemaphoreP_create(0, &semParamsStoreDeviceConfig);
-    //--------------------------------------------------------------------------
-
-    //--------------------------------------------------------------------------
-    GPIO_setConfig(CONFIG_GPIO_BTN1, GPIO_CFG_IN_PU | GPIO_CFG_IN_INT_FALLING);
-
-    // Install Button callback
-    GPIO_setCallback(CONFIG_GPIO_BTN1, buttonCallback);
-
-    // Enable interrupts
-    GPIO_enableInt(CONFIG_GPIO_BTN1);
-    //--------------------------------------------------------------------------
-
-    //--------------------------------------------------------------------------
-    MDR_cmds cmds;
-    TRX_Host_Handle rf_handle = setupTrxForMdrTx(&cmds);
-    //--------------------------------------------------------------------------
-
-    //--------------------------------------------------------------------------
-    // Infinite loop for transmitting NUMBER_OF_PACKETS when the button is pushed
-    while(1)
-    {
-        SemaphoreP_pend(buttonSemaphore, SemaphoreP_WAIT_FOREVER);
-
-        if(resetTrx)
-        {
-            resetTrx = false;
-            // An error occurred that requires the TRX to be reset
-            TRX_Host_close(rf_handle);
-
-            // Setup the TRX again
-            rf_handle = setupTrxForMdrTx(&cmds);
-        }
-        else if(eraseNv)
-        {
-            eraseNv = false;
-            (void)TRX_Host_eraseNv(rf_handle, NULL);
-        }
-        else // Button push
-        {
-            // Create a txPacket
-            uint8_t i = 0U;
-            for(i = 6U; i < TX_PACKET_LENGTH; i++)
-            {
-                txMdrPacket[i] = i - 5U;
-            }
-
-            sequenceNumber = 0U;
-            while (sequenceNumber < NUMBER_OF_PACKETS)
-            {
-                // Update Seq. Number
-                txMdrPacket[4U] = (uint8_t)(sequenceNumber >> 8U);
-                txMdrPacket[5U] = (uint8_t)(sequenceNumber++);
-
-                /** Load the stream of data to transmit for the MDR header */
-                TRX_Host_Status status = TRX_Host_storeStream(rf_handle, MDR_HEADER_STREAM_ID,
-                                                                txMdrHeader, sizeof(txMdrHeader),
-                                                                Stream_Retention_Flush_Streaming,
-                                                                txCallback, TRX_EventStreamStoreComplete);
-                while(TRX_Host_Success != status);
-
-                /** Load the stream of data to transmit for the MDR packet */
-               status = TRX_Host_storeStream(rf_handle, MDR_PACKET_STREAM_ID,
-                                             txMdrPacket, sizeof(txMdrPacket),
-                                             Stream_Retention_Flush_Streaming,
-                                             txCallback, TRX_EventStreamStoreComplete);
-                while(TRX_Host_Success != status);
-
-                /** Submit the command chain to the radio (MDR Header Tx is the first command) */
-                status = TRX_Host_submitCmd(rf_handle, CMD_TX_MDR_HEADER_SLOT);
-                while(TRX_Host_Success != status);
-
-                SemaphoreP_pend(txSemaphore, SemaphoreP_WAIT_FOREVER);
-
-                GPIO_toggle(CONFIG_GPIO_GLED);
-                usleep(PACKET_INTERVAL);
-            }
-        }
-
-
-    }
-    //--------------------------------------------------------------------------
-}
-
-static TRX_Host_Handle setupTrxForMdrTx(MDR_cmds *pCmds)
-{
-
-    //--------------------------------------------------------------------------
-    TRX_Host_Params params = {
-        .bitRate = PLATFORM_DEFAULT_SPI_BITRATE,
-        .generalCb = generalCallback,
-        .arg = (uintptr_t)NULL
-    };
-
-    // Init the RF driver and load the configuration
-    // Reset TRX by toggling the reset pin
-    GPIO_setConfig(TRX_RESET, GPIO_CFG_OUTPUT | GPIO_CFG_OUT_STR_HIGH | GPIO_CFG_OUT_HIGH);
-    GPIO_write(TRX_RESET, 0);
-    usleep(100); // keep reset low for 100us (empirically found)
-    GPIO_write(TRX_RESET, 1);
-    usleep(100); // wait for 100us after releasing reset
-
-    TRX_Host_Handle rf_handle = TRX_Host_open(&params);
-
-    TRX_Host_Status status;
-
-    // Store the device configuration (DIOs, clock, power mode, RF mode)
-    TRX_DeviceConfigData deviceConfig = {
-        .dioConfig = {
-            .dio0 = DIO0_UNCHANGED,
-            .dio2 = DIO2_HIGH_PA,        // Must not be changed when using the boosterpack
-            .dio3 = DIO3_LOW_PA_AND_LNA, // Must not be changed when using the boosterpack
-            .dio4 = DIO4_UNCHANGED,
-            .dio5 = DIO5_UNCHANGED,
-            .dio6 = DIO6_UNCHANGED,
-            .dio7 = DIO7_UNCHANGED,
-        },
-        .clockConfig = TRX_ClockConfig_XOSC,
-        .powerMode = {
-            .dwellTimeUs = 0U,
-            .powerPolicy = (TRX_PowerPolicy)0,
-        },
-        .rfMode = TRX_RfMode_SUN,
-    };
-    status = TRX_Host_storeDeviceConfig(rf_handle, deviceConfig, storeDeviceConfigCallback);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(storeDeviceConfigCompleteSem, SemaphoreP_WAIT_FOREVER);
-
-    //erase NV
-    status = TRX_Host_eraseNv(rf_handle, configCallback);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configSemaphore, SemaphoreP_WAIT_FOREVER);
-
-    // Load the configuration
-    status = TRX_Host_storeConfig(rf_handle, RF_CONFIG_ID, RF_CONFIG_PTR, RF_CONFIG_SIZE,
-                                  RF_CONFIG_REFERENCE, true, configCallback, TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configSemaphore, SemaphoreP_WAIT_FOREVER);
-
-    status = TRX_Host_persistConfig(rf_handle, RF_CONFIG_ID);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configSemaphore, SemaphoreP_WAIT_FOREVER);
-
-    // Load the PA table
-    status = TRX_Host_storeConfig(rf_handle, TRX_CONFIG_ID_FRONTEND, FE_CONFIG_PTR, FE_CONFIG_SIZE,
-                                  FE_CONFIG_REFERENCE, true, configCallback, TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configSemaphore, SemaphoreP_WAIT_FOREVER);
-#ifdef TRX_CC1407
-    status = TRX_Host_persistConfig(rf_handle, TRX_CONFIG_ID_FRONTEND);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configSemaphore, SemaphoreP_WAIT_FOREVER);
-#endif
-    //--------------------------------------------------------------------------
-
-    //--------------------------------------------------------------------------
-    // Get a pointer to the mapping table (part of LRF_mainRegConfig_wisun)
-    uint32_t *pData = (uint32_t *)RF_CONFIG_PTR;
-    TRX_WisunMdrMappingTable *map = (TRX_WisunMdrMappingTable *)&(pData[15]);
-    //--------------------------------------------------------------------------
-
-    //--------------------------------------------------------------------------
-    // CONFIG for MDR HEADER
-    uint8_t mdrHeaderIdx = getMdrHeaderIdx(map);
-    int16_t mdrHeaderChannelPlanId = getMdrHeaderChannelPlanId(map, mdrHeaderIdx);
-    int32_t mdrHeaderTxFrequency = get_wisun_frequency_from_channel_JP(mdrHeaderChannelPlanId, MDR_HEADER_CHANNEL);
-    //--------------------------------------------------------------------------
-
-    //--------------------------------------------------------------------------
-    // CONFIG for MDR PACKET
-    uint8_t mdrPacketIdx = getMdrPacketIdx(map);
-    int16_t mdrPacketChannelPlanId = getMdrPacketChannelPlanId(map, mdrPacketIdx);
-    uint32_t mdrPacketTxFrequency = getMdrPacketTxFrequency(mdrPacketChannelPlanId, mdrHeaderTxFrequency);
-    int32_t mdrPacketDeltaTxFrequency = (int32_t)(mdrPacketTxFrequency - mdrHeaderTxFrequency); // This the frequency of the MDR packet is
-                                                                                                // given as a delta from the mdrHeaderTxFrequency to avoid
-                                                                                                // having to calibrate
-    //--------------------------------------------------------------------------
-
-    //--------------------------------------------------------------------------
-    // Load the new delta configuration
-    const uint32_t *newDeltaConfig = get_wisun_delta_table_JP(mdrHeaderChannelPlanId);
-    uint16_t deltaTableLength = (((uint16_t)(newDeltaConfig[0] & 0x0FFF)) * sizeof(uint32_t)) + sizeof(uint32_t);
-
-    status = TRX_Host_storeConfig(rf_handle, DELTA_TABLE_CONFIG_ID, (uint8_t *)newDeltaConfig, deltaTableLength,
-                                  DELTA_CONFIG_REFERENCE, true, configCallback, TRX_EventConfigStoreComplete);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configSemaphore, SemaphoreP_WAIT_FOREVER);
-    //--------------------------------------------------------------------------
-
-    //--------------------------------------------------------------------------
-    // CMD setup
-    uint16_t newPhyId = map->mappingTable[mdrPacketIdx].mdrByte;
-    setupCmdMdrTxHdr(&(pCmds->cmdTxMdrHeader), mdrHeaderTxFrequency, newPhyId);
-    setupCmdMdrTxPacket(&(pCmds->cmdTxMdrPacket), mdrPacketDeltaTxFrequency);
-    //--------------------------------------------------------------------------
-
-    //--------------------------------------------------------------------------
-    // STORE cmds on TRX
-    uint64_t subscribedCmdEvents = TRX_EventCmdStatus | TRX_EventFinalCmdStatus |
-                                   TRX_EventCmdStoreComplete | TRX_EventCmdSubmitComplete |
-                                   TRX_EventLastStatusError;
-    status = TRX_Host_storeCmds(rf_handle, (TRX_Request_CommandStore *)pCmds, 2U, NULL, txCallback, subscribedCmdEvents);
-    while(TRX_Host_Success != status);
-    //--------------------------------------------------------------------------
-
-    return(rf_handle);
-}
-
-static uint8_t getMdrHeaderIdx(TRX_WisunMdrMappingTable *map)
-{
-    // Find the PHY index in the mapping table
+    /* Find the PHY index in the mapping table */
     uint8_t mdrHeaderIdx;
-    for(mdrHeaderIdx = 0; mdrHeaderIdx < map->numEntries; mdrHeaderIdx++)
+    for(mdrHeaderIdx = 0U; mdrHeaderIdx < map->numEntries; mdrHeaderIdx++)
     {
-        if(map->mappingTable[mdrHeaderIdx].modem == MDR_HEADER_MODEM)
+        TRX_WisunMdrMapping_Entry *entry = (TRX_WisunMdrMapping_Entry *)&map->mappingTable[mdrHeaderIdx];
+        if(entry->modem == MDR_HEADER_MODEM)
         {
-            if(map->mappingTable[mdrHeaderIdx].optionMask == MDR_HEADER_OPTION_MASK)
+            if(entry->optionMask == MDR_HEADER_OPTION_MASK)
             {
                 break;
             }
         }
     }
+
+    /* MDR_HEADER_OPTION_MASK is not in the mapping table of the selected RF configuration */
+    while(mdrHeaderIdx == map->numEntries);
+
     return(mdrHeaderIdx);
 }
 
-static uint8_t getMdrPacketIdx(TRX_WisunMdrMappingTable *map)
+static int16_t getMdrHeaderChannelPlanId(const TRX_WisunMdrMappingTable *map, uint8_t mdrHeaderIdx)
 {
-    // Find the PHY index in the mapping table (part of LRF_mainRegConfig_wisun)
+    const TRX_WisunMdrMapping_Entry *entry = (const TRX_WisunMdrMapping_Entry *)&map->mappingTable[mdrHeaderIdx];
+    uint8_t mdrHeaderChannelPlanIdIdx = entry->channelPlanIdIdx;
+    int16_t mdrHeaderChannelPlanId = WISUN_REGION_FN(get_wisun_channelPlanId_from_channelPlanIdIdx)(mdrHeaderChannelPlanIdIdx);
+    return(mdrHeaderChannelPlanId);
+}
+
+static uint8_t getMdrPacketIdx(const TRX_WisunMdrMappingTable *map)
+{
+    /* Find the PHY index in the mapping table */
     uint8_t mdrPacketIdx;
     for(mdrPacketIdx = 0U; mdrPacketIdx < map->numEntries; mdrPacketIdx++)
     {
-        if(map->mappingTable[mdrPacketIdx].modem == MDR_PACKET_MODEM)
+        const TRX_WisunMdrMapping_Entry *entry = (const TRX_WisunMdrMapping_Entry *)&map->mappingTable[mdrPacketIdx];
+        if(entry->modem == MDR_PACKET_MODEM)
         {
-            if(map->mappingTable[mdrPacketIdx].optionMask == MDR_PACKET_OPTION_MASK)
+            if(entry->optionMask == MDR_PACKET_OPTION_MASK)
             {
                 break;
             }
         }
     }
+
+    /* MDR_PACKET_OPTION_MASK is not in the mapping table of the selected RF configuration */
+    while(mdrPacketIdx == map->numEntries);
+
     return(mdrPacketIdx);
 }
 
-static int16_t getMdrHeaderChannelPlanId(TRX_WisunMdrMappingTable *map, uint8_t mdrHeaderIdx)
+static int16_t getMdrPacketChannelPlanId(const TRX_WisunMdrMappingTable *map, uint8_t mdrPacketIdx)
 {
-    uint8_t mdrHeaderChannelPlanIdIdx = map->mappingTable[mdrHeaderIdx].channelPlanIdIdx;
-    int16_t mdrHeaderChannelPlanId = get_wisun_channelPlanId_from_channelPlanIdIdx_JP(mdrHeaderChannelPlanIdIdx);
-    return(mdrHeaderChannelPlanId);
-}
-
-static int16_t getMdrPacketChannelPlanId(TRX_WisunMdrMappingTable *map, uint8_t mdrPacketIdx)
-{
-    uint8_t mdrPacketChannelPlanIdIdx = map->mappingTable[mdrPacketIdx].channelPlanIdIdx;
-    int16_t mdrPacketChannelPlanId = get_wisun_channelPlanId_from_channelPlanIdIdx_JP(mdrPacketChannelPlanIdIdx);
+    const TRX_WisunMdrMapping_Entry *entry = (const TRX_WisunMdrMapping_Entry *)&map->mappingTable[mdrPacketIdx];
+    uint8_t mdrPacketChannelPlanIdIdx = entry->channelPlanIdIdx;
+    int16_t mdrPacketChannelPlanId = WISUN_REGION_FN(get_wisun_channelPlanId_from_channelPlanIdIdx)(mdrPacketChannelPlanIdIdx);
     return(mdrPacketChannelPlanId);
 }
 
+/*
+ * Find the MDR packet channel closest to the MDR header frequency, using the channel plan of the selected
+ * region. Channel numbers that are not in the channel plan are skipped. On a tie, the upper channel is used.
+ */
 static uint32_t getMdrPacketTxFrequency(int16_t mdrPacketChannelPlanId, int32_t mdrHeaderTxFrequency)
 {
-    // Find min. and max. channel number to be able to find the mdrPacketTxFrequency
-    uint16_t minMdrPacketChan;
-    uint16_t maxMdrPacketChan;
-
-    if (mdrPacketChannelPlanId == 21)
-    {
-        minMdrPacketChan = 9U;  // WiSUN MDR Spec
-        maxMdrPacketChan = 37U; // WiSUN MDR Spec
-    }
-    if (mdrPacketChannelPlanId == 22)
-    {
-        minMdrPacketChan = 4U;  // WiSUN MDR Spec
-        maxMdrPacketChan = 17U; // WiSUN MDR Spec
-    }
-    if (mdrPacketChannelPlanId == 23)
-    {
-        minMdrPacketChan = 3U;  // WiSUN MDR Spec
-        maxMdrPacketChan = 11U; // WiSUN MDR Spec
-    }
-    if (mdrPacketChannelPlanId == 24)
-    {
-        minMdrPacketChan = 2U;  // WiSUN MDR Spec
-        maxMdrPacketChan = 8U;  // WiSUN MDR Spec
-    }
-
+    uint32_t prevFreq = WISUN_FREQ_INVALID;
     uint32_t newFreq = WISUN_FREQ_INVALID;
-    for(int16_t i = minMdrPacketChan; i <= maxMdrPacketChan; i++)
+
+    for(int16_t i = 0; i <= WISUN_MAX_CHANNEL; i++)
     {
-       newFreq = get_wisun_frequency_from_channel_JP(mdrPacketChannelPlanId, i);
-        if((mdrHeaderTxFrequency < newFreq) && (WISUN_FREQ_INVALID != newFreq))
+        uint32_t freq = WISUN_REGION_FN(get_wisun_frequency_from_channel)(mdrPacketChannelPlanId, i);
+        if(WISUN_FREQ_INVALID == freq)
         {
-            uint32_t prevFreq = get_wisun_frequency_from_channel_JP(mdrPacketChannelPlanId, i-1);
-            if((newFreq - mdrHeaderTxFrequency) > (mdrHeaderTxFrequency - prevFreq))
+            /* Channel not in the channel plan */
+            continue;
+        }
+
+        if((uint32_t)mdrHeaderTxFrequency < freq)
+        {
+            newFreq = freq;
+            if((WISUN_FREQ_INVALID != prevFreq) &&
+               ((freq - mdrHeaderTxFrequency) > (mdrHeaderTxFrequency - prevFreq)))
             {
                 newFreq = prevFreq;
             }
             break;
         }
+        prevFreq = freq;
     }
+
+    if(WISUN_FREQ_INVALID == newFreq)
+    {
+        /* All channels are below the MDR header frequency, use the highest one */
+        newFreq = prevFreq;
+    }
+
+    /* mdrPacketChannelPlanId is not a channel plan of the selected region */
+    while(WISUN_FREQ_INVALID == newFreq);
 
     return(newFreq);
 }
 
 static void setupCmdMdrTxHdr(TRX_Request_CommandStore *pCmdMdrTxHeader, int32_t mdrHeaderTxFrequency, uint16_t newPhyId)
 {
-    //set it all to zeros
+    /* Set it all to zeros */
     memset(pCmdMdrTxHeader, 0, sizeof(TRX_Request_CommandStore));
 
-    //--------------------------------------------------------------------------
-    // Create the TX command for the MDR Header (only supported on an FSK PHY)
+    /* Create the TX command for the MDR Header (only supported on an FSK PHY) */
     pCmdMdrTxHeader->slot = CMD_TX_MDR_HEADER_SLOT;
     pCmdMdrTxHeader->cmd_id = TRX_RadioCommand_Transmit;
-    pCmdMdrTxHeader->enable_on_true = true; // Run next TX command when first TX has finished
+    pCmdMdrTxHeader->enable_on_true = true; // Run the MDR packet TX command when the MDR header TX has finished
     pCmdMdrTxHeader->slot_on_true = CMD_TX_MDR_PACKET_SLOT;
     pCmdMdrTxHeader->enable_on_false = false;
     pCmdMdrTxHeader->enable_on_compare = false;
@@ -554,8 +435,8 @@ static void setupCmdMdrTxHdr(TRX_Request_CommandStore *pCmdMdrTxHeader, int32_t 
     pCmdMdrTxHeader->params.tx.power.fraction = 0;
 
     ((TRX_PayloadHeader_SunFSK *)txMdrHeader)->length = 0U;                                     // No Payload
-    ((TRX_PayloadHeader_SunFSK *)txMdrHeader)->modulation = TRX_PayloadHeader_Modulation_FSK;   // 0U = FSK
-    ((TRX_PayloadHeader_SunFSK *)txMdrHeader)->mode_switch = 1U;                                // 1U = mode switch enabled
+    ((TRX_PayloadHeader_SunFSK *)txMdrHeader)->modulation = TRX_PayloadHeader_Modulation_FSK;
+    ((TRX_PayloadHeader_SunFSK *)txMdrHeader)->mode_switch = 1U;                                // 1U = Mode switch enabled
     ((TRX_PayloadHeader_SunFSK *)txMdrHeader)->fcs_mode = 0U;                                   // 0U = CRC32; 1U = CRC16
     ((TRX_PayloadHeader_SunFSK *)txMdrHeader)->whitening = 1U;                                  // 1U = Whitening enabled
     ((TRX_PayloadHeader_SunFSK *)txMdrHeader)->newPhyId = (newPhyId | MDR_PACKET_RATE);
@@ -563,18 +444,17 @@ static void setupCmdMdrTxHdr(TRX_Request_CommandStore *pCmdMdrTxHeader, int32_t 
 
 static void setupCmdMdrTxPacket(TRX_Request_CommandStore *pCmdMdrTxPacket, int32_t mdrPacketTxFrequency)
 {
-    //set it all to zeros
+    /* Set it all to zeros */
     memset(pCmdMdrTxPacket, 0, sizeof(TRX_Request_CommandStore));
 
-    //--------------------------------------------------------------------------
-    // Create the TX command for the MDR Packet
+    /* Create the TX command for the MDR Packet */
     pCmdMdrTxPacket->slot = CMD_TX_MDR_PACKET_SLOT;
     pCmdMdrTxPacket->cmd_id = TRX_RadioCommand_Transmit;
     pCmdMdrTxPacket->enable_on_true = false;
     pCmdMdrTxPacket->enable_on_false = false;
     pCmdMdrTxPacket->enable_on_compare = false;
     pCmdMdrTxPacket->chain_trigger = Command_Trigger_Time_Relative_Previous_End;
-    pCmdMdrTxPacket->chain_trig_param = 1000U; // 1ms trigger relative to previous cmd end
+    pCmdMdrTxPacket->chain_trig_param = 1000U; // 1 ms trigger relative to previous cmd end
     pCmdMdrTxPacket->chain_conflict_policy = TRX_ConflictPolicy_AlwaysInterrupt;
     pCmdMdrTxPacket->allow_delay = false;
     pCmdMdrTxPacket->params.tx.stream_id = MDR_PACKET_STREAM_ID;
@@ -590,19 +470,19 @@ static void setupCmdMdrTxPacket(TRX_Request_CommandStore *pCmdMdrTxPacket, int32
     pCmdMdrTxPacket->params.tx.power.dBm = 10;
     pCmdMdrTxPacket->params.tx.power.fraction = 0;
 
-    // Update the PHY header of the MDR Packet
+    /* Update the PHY header of the MDR Packet */
     if(pCmdMdrTxPacket->params.tx.modem == TRX_RadioCommand_Modem_FSK)
     {
         ((TRX_PayloadHeader_SunFSK *)txMdrPacket)->length = TX_PAYLOAD_LENGTH; // This length excludes the header
         ((TRX_PayloadHeader_SunFSK *)txMdrPacket)->modulation = TRX_PayloadHeader_Modulation_FSK;
-        ((TRX_PayloadHeader_SunFSK *)txMdrPacket)->mode_switch = 0U;           // 0U = No mode switch
+        ((TRX_PayloadHeader_SunFSK *)txMdrPacket)->mode_switch = 0U;           // 0U = Mode switch disabled
         ((TRX_PayloadHeader_SunFSK *)txMdrPacket)->fcs_mode = 0U;              // 0U = CRC32; 1U = CRC16
         ((TRX_PayloadHeader_SunFSK *)txMdrPacket)->whitening = 1U;             // 1U = Whitening enabled
         ((TRX_PayloadHeader_SunFSK *)txMdrPacket)->newPhyId = 0U;
     }
     else if(pCmdMdrTxPacket->params.tx.modem == TRX_RadioCommand_Modem_OFDM)
     {
-        ((TRX_PayloadHeader_SunOFDM *)txMdrPacket)->length = TX_PAYLOAD_LENGTH;    // This length excludes the header
+        ((TRX_PayloadHeader_SunOFDM *)txMdrPacket)->length = TX_PAYLOAD_LENGTH; // This length excludes the header
         ((TRX_PayloadHeader_SunOFDM *)txMdrPacket)->modulation = TRX_PayloadHeader_Modulation_OFDM;
         ((TRX_PayloadHeader_SunOFDM *)txMdrPacket)->rate = MDR_PACKET_RATE;
         ((TRX_PayloadHeader_SunOFDM *)txMdrPacket)->scrambler = 0U;
@@ -610,129 +490,481 @@ static void setupCmdMdrTxPacket(TRX_Request_CommandStore *pCmdMdrTxPacket, int32
     }
     else
     {
-        // Unsupported modem
+        /* Unsupported modem */
         while(1);
     }
 }
 
-//------------------------------------------------------------------------------
-static void storeDeviceConfigCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
-                            TRX_Request *request, uint64_t events, uintptr_t arg)
+static int16_t getCurrentMdrHeaderChannelPlanId(void)
 {
-    /* If this loops, something went wrong when a TRX_Request_DeviceConfigStore
-     * was sent to the TRX */
-    while(TRX_EventLastStatusError & events);
+    // MDR mapping table of the selected region (see the region selection above)
+    const TRX_WisunMdrMappingTable *map = MDR_MAPPING_TABLE;
 
-    if(TRX_EventDeviceConfigStoreComplete & events)
-    {
-        SemaphoreP_post(storeDeviceConfigCompleteSem);
-    }
+    /* Config for the MDR header */
+    uint8_t mdrHeaderIdx = getMdrHeaderIdx(map);
+    int16_t mdrHeaderChannelPlanId = getMdrHeaderChannelPlanId(map, mdrHeaderIdx);
+    return mdrHeaderChannelPlanId;
 }
-//------------------------------------------------------------------------------
 
-//------------------------------------------------------------------------------
+static void setupMdrTx(TRX_Host_Handle handle, MDR_cmds *pCmds)
+{
+    TRX_Host_Status status;
+
+    // MDR mapping table of the selected region (see the region selection above)
+    const TRX_WisunMdrMappingTable *map = MDR_MAPPING_TABLE;
+
+    /* Config for the MDR header */
+    int16_t mdrHeaderChannelPlanId = getCurrentMdrHeaderChannelPlanId();
+    int32_t mdrHeaderTxFrequency = WISUN_REGION_FN(get_wisun_frequency_from_channel)(mdrHeaderChannelPlanId, MDR_HEADER_CHANNEL);
+
+    /* Config for the MDR packet */
+    uint8_t mdrPacketIdx = getMdrPacketIdx(map);
+    int16_t mdrPacketChannelPlanId = getMdrPacketChannelPlanId(map, mdrPacketIdx);
+    uint32_t mdrPacketTxFrequency = getMdrPacketTxFrequency(mdrPacketChannelPlanId, mdrHeaderTxFrequency);
+    int32_t mdrPacketDeltaTxFrequency = (int32_t)(mdrPacketTxFrequency - mdrHeaderTxFrequency); // The frequency of the MDR packet is
+                                                                                                // given as a delta from the mdrHeaderTxFrequency to avoid
+                                                                                                // having to calibrate
+
+    /* Set up the two TX commands */
+    const TRX_WisunMdrMapping_Entry *entry = (const TRX_WisunMdrMapping_Entry *)&map->mappingTable[mdrPacketIdx];
+    uint16_t newPhyId = entry->mdrByte;
+    setupCmdMdrTxHdr(&(pCmds->cmdTxMdrHeader), mdrHeaderTxFrequency, newPhyId);
+    setupCmdMdrTxPacket(&(pCmds->cmdTxMdrPacket), mdrPacketDeltaTxFrequency);
+
+    /* Store the TX commands on the TRX */
+    status = TRX_Host_storeCmds(handle,
+                                (TRX_Request_CommandStore *)pCmds,
+                                2U,
+                                NULL,
+                                txCallback,
+                                TRX_EventCmdStatus | TRX_EventFinalCmdStatus | TRX_EventCmdStoreComplete | TRX_EventCmdSubmitComplete);
+    while(TRX_Host_Success != status);
+    SemaphoreP_pend(cmdStoreCompleteSem, SemaphoreP_WAIT_FOREVER);
+
+    /*
+     * Store the MDR header once. Stream_Retention_Flush_Never keeps it on the TRX
+     * so it is sent again every time the command chain is submitted.
+     */
+    status = TRX_Host_storeStream(handle,
+                                  MDR_HEADER_STREAM_ID,
+                                  txMdrHeader,
+                                  sizeof(txMdrHeader),
+                                  Stream_Retention_Flush_Never,
+                                  txCallback,
+                                  TRX_EventStreamStoreComplete);
+    while(TRX_Host_Success != status);
+    SemaphoreP_pend(streamStoreCompleteSem, SemaphoreP_WAIT_FOREVER);
+}
+
+/******* Callbacks *******/
+
+/**
+ * @brief General callback for handling asynchronous TRX events
+ *
+ * This callback is registered during TRX_Host_open() and is invoked for general/error
+ * events that don't map to a specific user-initiated command.
+ *
+ * @note The infinite loops below are placeholders for error recovery logic.
+ *       The error handling recommendations are provided in the comments.
+ */
 static void generalCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
                             TRX_Request *request, uint64_t events, uintptr_t arg)
 {
+    /*
+     * Non-volatile memory on the TRX is corrupted.
+     * Recovery: Erase NV (TRX_Host_eraseNv()) and reconfigure the TRX from scratch.
+     */
     if(events & TRX_EventNvCorrupt)
     {
-        eraseNv = true;
+        while(1);
     }
-    else
-    {
-        // TRX_EventTransportError
-        resetTrx = true;
-    }
-    SemaphoreP_post(buttonSemaphore);
-}
-//------------------------------------------------------------------------------
 
-//------------------------------------------------------------------------------
+    /*
+     * This is a critical error indicating the SPI link is broken.
+     * Recovery: Close the driver (TRX_Host_close), reset the TRX hardware (by toggling its reset pin),
+     * then re-open the driver (TRX_Host_open) and reconfigure the TRX from scratch.
+     */
+    if(events & TRX_EventTransportError)
+    {
+        while(1);
+    }
+}
+
+/**
+ * @brief Callback for handling all TRX configuration steps before transmission
+ *
+ * This callback is registered when submitting configuration commands to the TRX.
+ * It is re-used for NV erase (TRX_Host_eraseNv), configuration store (TRX_Host_storeConfig)
+ * and configuration persist (TRX_Host_persistConfig)
+ *
+ * @note The infinite loops below are placeholders for error recovery logic.
+ *       The error handling recommendations are provided in the comments.
+ */
 static void configCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
                            TRX_Request *request, uint64_t events, uintptr_t arg)
 {
-    // If this loops, something went wrong when a TRX_Request_ConfigStore was sent to the TRX
-    while(TRX_EventLastStatusError & events);
+    /* Handle status error event - occurs when configuration operation fails */
+    if(TRX_EventLastStatusError & events)
+    {
+        /* An error occurred during configuration store/erase/persist operation.
+         * This should not happen in normal operation. Some possible causes are listed below.
+         */
+        TRX_Request_LastStatus *pLastStatus = (TRX_Request_LastStatus *)request;
+
+        if (pLastStatus->status == TRX_STATUS_INVALID_PARAM)
+        {
+            /* Recovery:
+             * For store, check that the configuration data is valid.
+             * For persist, make sure the configuration is stored before persisting.
+             */
+            while(1);
+        }
+        else if (pLastStatus->status == TRX_STATUS_INVALID_STATE)
+        {
+            /* There was no available slot to store/persist the configuration.
+             * Recovery:
+             * For store, you can persist existing configurations to free up space.
+             * For persist, you can erase NV to free up space.
+             */
+            while(1);
+        }
+    }
 
     if(TRX_EventNvEraseComplete & events)
     {
-        SemaphoreP_post(configSemaphore);
+        /* From calling TRX_Host_eraseNv */
+        SemaphoreP_post(configSem);
     }
 
     if(TRX_EventConfigStoreComplete & events)
     {
-        // Would typically post a semaphore being pended on elsewhere
-        SemaphoreP_post(configSemaphore);
+        /* From calling TRX_Host_storeConfig */
+        SemaphoreP_post(configSem);
     }
 
     if(TRX_EventConfigPersistComplete & events)
     {
-        SemaphoreP_post(configSemaphore);
+        /* From calling TRX_Host_persistConfig */
+        SemaphoreP_post(configSem);
     }
-
-    // If status needs to be checked:
-    // TRX_Request_LastStatus *pReqLastStatus = (TRX_Request_LastStatus *)request;
-    // TRX_CommandStatus cmdStatus = pReqLastStatus->status;
 }
-//------------------------------------------------------------------------------
 
-//------------------------------------------------------------------------------
-void buttonCallback(uint_least8_t index)
+/**
+ * @brief Callback for handling device configuration (TRX_Host_storeDeviceConfig) completion on the TRX.
+ *        For MDR, the RF mode is set to TRX_RfMode_SUN
+ *
+ * This callback is registered when submitting a TRX_Request_DeviceConfigStore request to the TRX using TRX_Host_storeDeviceConfig.
+ *
+ * @note The infinite loops below are placeholders for error recovery logic.
+ *       The error handling recommendations are provided in the comments.
+ */
+static void storeDeviceConfigCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
+                                      TRX_Request *request, uint64_t events, uintptr_t arg)
 {
-    //Simple debounce logic, only toggle if the button is still pushed (low)
-    CPUdelay((uint32_t)((48000000/3)*0.050f));
-    if (!GPIO_read(index))
+    /* Handle status error event - occurs when the device configuration store fails */
+    if(TRX_EventLastStatusError & events)
     {
-        SemaphoreP_post(buttonSemaphore);
+        /* An error occurred when storing the device configuration. */
+        TRX_Request_LastStatus *pLastStatus = (TRX_Request_LastStatus *)request;
+
+        if (pLastStatus->status == TRX_STATUS_INVALID_PARAM)
+        {
+            /* Invalid device configuration parameter was provided.
+             * Recovery: Check the TRX_DeviceConfigData fields (DIO, clock, power mode, RF mode).
+             */
+            while(1);
+        }
+        else if (pLastStatus->status == TRX_STATUS_INVALID_STATE)
+        {
+            /* TRX is not ready for a configuration change - radio command is running.
+             * Recovery: Stop the running command, then retry the device configuration store.
+             */
+            while(1);
+        }
+    }
+
+    if(TRX_EventDeviceConfigStoreComplete & events)
+    {
+        /* From calling TRX_Host_storeDeviceConfig */
+        SemaphoreP_post(deviceConfigStoreCompleteSem);
+    }
+
+    if(TRX_EventDeviceConfigPersistComplete & events)
+    {
+        /* From calling TRX_Host_persistDeviceConfig */
+        SemaphoreP_post(deviceConfigStoreCompleteSem);
     }
 }
-//------------------------------------------------------------------------------
 
-//------------------------------------------------------------------------------
+/**
+ * @brief Callback for handling various events generated due to the MDR TX commands
+ *
+ * This callback is registered when storing the commands (TRX_Host_storeCmds) and the streams (TRX_Host_storeStream) on the TRX.
+ *
+ * @note The infinite loops below are placeholders for error recovery logic.
+ *       The error handling recommendations are provided in the comments.
+ */
 static void txCallback(TRX_Host_Handle handle, uintptr_t pCmdOrData,
                        TRX_Request *request, uint64_t events, uintptr_t arg)
 {
-    if (TRX_EventLastStatusError & events)
+    /* Handle status error event - occurs when an operation fails */
+    if(TRX_EventLastStatusError & events)
     {
-        // If status needs to be checked:
-        // TRX_Request_LastStatus *pReqLastStatus = (TRX_Request_LastStatus *)request;
-        // TRX_CommandStatus cmdStatus = pReqLastStatus->status;
-        eventError++;
-        SemaphoreP_post(txSemaphore);
+        /* An error occurred during command or stream store operation. */
+        TRX_Request_LastStatus *pLastStatus = (TRX_Request_LastStatus *)request;
+
+        if (pLastStatus->status == TRX_STATUS_INVALID_PARAM)
+        {
+           /* Causes for the error:
+            *   Invalid slot provided. The slot might be out of range.
+            *   Using TRX_TxPa_Low for an OFDM phy.
+            *   Invalid TX power setting.
+            * Recovery: Check the slot and command parameters being used are valid.
+            */
+            while(1);
+        }
+        else if (pLastStatus->status == TRX_STATUS_INVALID_STATE)
+        {
+            /* Causes for the error:
+             * Another command is running in the slot.
+             * Recovery: Stop the running command or use another slot.
+             */
+            while(1);
+        }
     }
 
-    if (TRX_EventFinalCmdStatus & events) // This only occurs if the RX does not run
+    /* Handle command status event - occurs when each TX command in the chain finishes */
+    if(TRX_EventCmdStatus & events)
     {
-        // If status needs to be checked:
-        // TRX_Request_CommandStatus *pCmdStatusRequest = (TRX_Request_CommandStatus *)request;
-        // TRX_CommandStatus cmdStatus = pCmdStatusRequest->status;
-        eventLastCmdDoneTx++; // Debug
-        SemaphoreP_post(txSemaphore);
+        TRX_Request_CommandStatus *pCmdStatusRequest = (TRX_Request_CommandStatus *)request;
+        TRX_CommandStatus cmdStatus = pCmdStatusRequest->status;
+
+        /* Check if the command finished successfully or with an error */
+        if(TRX_CommandStatus_Finished != cmdStatus)
+        {
+            /* TX command exited unexpectedly. Possible reasons:
+             * - TRX_CommandStatus_GracefulStopApi: Stopped via API call
+             * - TRX_CommandStatus_HardStopApi: Hard stopped via API
+             * - TRX_CommandStatus_Error_MissingTxBuffer: No stream stored for the command
+             * - TRX_CommandStatus_Error_StartTooLate: Chained command could not start in time
+             *
+             * In a typical application, you would handle these errors appropriately,
+             * such as retrying the transmission or logging the error.
+             */
+            while(1);
+        }
     }
 
-    if (TRX_EventCmdStatus & events) // Occurs when the TX is done (Also when the RX is done, but then we get the
-    {                                   // TRX_EventFinalCmdStatus also
-        // If status needs to be checked:
-        // TRX_Request_CommandStatus *pCmdStatusRequest = (TRX_Request_CommandStatus *)request;
-        // TRX_CommandStatus cmdStatus = pCmdStatusRequest->status;
-        eventCmdDoneTx++; // Debug
-        packetSent++;
+    /* Handle final command status event - occurs when the last command in the chain (MDR packet TX) finishes */
+    if(TRX_EventFinalCmdStatus & events)
+    {
+        SemaphoreP_post(finalCmdStatusSem);
     }
 
-    // debug
-    if (TRX_EventUnassigned & events)
+    /* Handle command store complete event - occurs when commands are stored on TRX (TRX_Host_storeCmds) */
+    if(TRX_EventCmdStoreComplete & events)
     {
-        eventUnassigned++;
+        SemaphoreP_post(cmdStoreCompleteSem);
     }
 
-    if (TRX_EventCmdSubmitComplete & events)
+    /* Handle stream store complete event - occurs when packet data is stored on TRX (TRX_Host_storeStream) */
+    if(TRX_EventStreamStoreComplete & events)
     {
-        eventCmdSubmitted++;
-    }
-
-    if (TRX_EventStreamStoreComplete & events)
-    {
-        eventStreamSubmitted++;
+        SemaphoreP_post(streamStoreCompleteSem);
     }
 }
-//------------------------------------------------------------------------------
+
+void *mainThread(void *arg0)
+{
+    TRX_Host_Status status;
+
+    /* Configure the LED pins and turn them off */
+    GPIO_setConfig(CONFIG_GPIO_GLED, GPIO_CFG_OUT_STD | GPIO_CFG_OUT_LOW);
+    GPIO_setConfig(CONFIG_GPIO_RLED, GPIO_CFG_OUT_STD | GPIO_CFG_OUT_LOW);
+    GPIO_write(CONFIG_GPIO_GLED, CONFIG_GPIO_LED_OFF);
+    GPIO_write(CONFIG_GPIO_RLED, CONFIG_GPIO_LED_OFF);
+
+    /* Initialize the configuration semaphore */
+    SemaphoreP_Params semParamsConfig;
+    SemaphoreP_Params_init(&semParamsConfig);
+    configSem = SemaphoreP_create(0, &semParamsConfig);
+
+    /* Initialize the device configuration store complete semaphore */
+    SemaphoreP_Params semParamsDeviceConfigStoreComplete;
+    SemaphoreP_Params_init(&semParamsDeviceConfigStoreComplete);
+    deviceConfigStoreCompleteSem = SemaphoreP_create(0, &semParamsDeviceConfigStoreComplete);
+
+    /* Initialize the command store complete semaphore */
+    SemaphoreP_Params semParamsCmdStoreComplete;
+    SemaphoreP_Params_init(&semParamsCmdStoreComplete);
+    cmdStoreCompleteSem = SemaphoreP_create(0, &semParamsCmdStoreComplete);
+
+    /* Initialize the stream store complete semaphore */
+    SemaphoreP_Params semParamsStreamStoreComplete;
+    SemaphoreP_Params_init(&semParamsStreamStoreComplete);
+    streamStoreCompleteSem = SemaphoreP_create(0, &semParamsStreamStoreComplete);
+
+    /* Initialize the final command status semaphore */
+    SemaphoreP_Params semParamsFinalCmdStatus;
+    SemaphoreP_Params_init(&semParamsFinalCmdStatus);
+    finalCmdStatusSem = SemaphoreP_create(0, &semParamsFinalCmdStatus);
+
+    /* Init the RF driver */
+    TRX_Host_Params params = {
+        .bitRate = PLATFORM_DEFAULT_SPI_BITRATE,
+        .generalCb = generalCallback,
+        .arg = (uintptr_t)NULL
+    };
+
+    TRX_Host_Handle trxHostHandle = TRX_Host_open(&params);
+
+    /* Store the device configuration (DIOs, clock, power mode, RF mode) */
+    TRX_DeviceConfigData deviceConfig = {
+        .dioConfig = {
+            .dio0 = DIO0_UNCHANGED,
+            .dio2 = DIO2_HIGH_PA,        // Must not be changed when using the BP_CC140XP_X_FE boosterpack
+            .dio3 = DIO3_LOW_PA_AND_LNA, // Must not be changed when using the BP_CC140XP_X_FE boosterpack
+            .dio4 = DIO4_UNCHANGED,
+            .dio5 = DIO5_UNCHANGED,
+            .dio6 = DIO6_UNCHANGED,
+            .dio7 = DIO7_UNCHANGED,
+        },
+        .clockConfig = TRX_ClockConfig_XOSC,
+        .voltageConfig = TRX_VoltageConfig_DCDC,
+        .reserved = 0U,
+        .powerMode = {
+            .dwellTimeUs = 0U,
+            .powerPolicy = TRX_PowerPolicy_StandbyDisallow,
+            .flashPolicy = TRX_FlashPolicy_KeepEnabledInIdle, /* Use this to get lower turnaround time */
+            .reserved = 0U,
+        },
+        .rfMode = TRX_RfMode_SUN,
+        .clockSettings = {
+            .q1Cap = 0x23U,
+            .q2Cap = 0x23U,
+            .xtalIref = 5U,
+            .tcxoType = TRX_TcxoType_ClippedSine,
+            .tcxoWaitDelay = 125U,     // Units of 16 us
+            .reserved = 0U,
+        },
+    };
+    /* Calculate a hash over the device config and use in combination with the frontend config hash to see if the 
+       either of those configs has changed. An alternative is to read the device config stored in the TRX, but the method of a 
+       hash is presumably faster since it does not include SPI communication. */
+    uint16_t deviceConfigHash = TRX_Host_computeCRC16((uint8_t *)&deviceConfig, sizeof(deviceConfig));
+
+    /* Check if the config is present */
+    uint32_t refFrontend;
+    uint32_t refConfig;
+    uint32_t refDelta;
+    bool loadConfig = true;
+
+    /* Find the delta table for the MDR header channel plan */
+    int16_t mdrHeaderChannelPlanId = getCurrentMdrHeaderChannelPlanId();
+    const uint32_t *newDeltaConfig = WISUN_REGION_FN(get_wisun_delta_table)(mdrHeaderChannelPlanId);
+    uint32_t deltaConfigHash = WISUN_REGION_FN(get_wisun_delta_table_hash)(mdrHeaderChannelPlanId);
+
+    if (TRX_Host_getConfigReference(trxHostHandle, TRX_CONFIG_ID_FRONTEND, &refFrontend) == TRX_Host_Success &&
+        TRX_Host_getConfigReference(trxHostHandle, RF_CONFIG_ID, &refConfig) == TRX_Host_Success &&
+        TRX_Host_getConfigReference(trxHostHandle, DELTA_TABLE_CONFIG_ID, &refDelta) == TRX_Host_Success)
+    {
+        if (refFrontend == (FE_CONFIG_HASH ^ deviceConfigHash) &&
+            refConfig == RF_CONFIG_HASH &&
+            refDelta == deltaConfigHash)
+        {
+            /* Correct config is already present in the right slots - no need to update NV memory */
+            loadConfig = false;
+        }
+    }
+    /* Load the config only if not present. This ensures minimal startup time and avoids doing unnecessary erase cycles on the NV memory */
+    if (loadConfig)
+    {
+        status = TRX_Host_eraseNv(trxHostHandle, configCallback);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+
+        /* Load the device configuration into the TRX */
+        status = TRX_Host_storeDeviceConfig(trxHostHandle, &deviceConfig, storeDeviceConfigCallback);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(deviceConfigStoreCompleteSem, SemaphoreP_WAIT_FOREVER);
+
+        /* Persist the device config */
+        status = TRX_Host_persistDeviceConfig(trxHostHandle, false, storeDeviceConfigCallback);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(deviceConfigStoreCompleteSem, SemaphoreP_WAIT_FOREVER);
+
+        // Load the configuration
+        status = TRX_Host_storeConfig(trxHostHandle, RF_CONFIG_ID, RF_CONFIG_PTR, RF_CONFIG_SIZE,
+                                      RF_CONFIG_HASH, true, configCallback, TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+
+        status = TRX_Host_persistConfig(trxHostHandle, RF_CONFIG_ID);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+
+        // Load the PA table
+        status = TRX_Host_storeConfig(trxHostHandle, TRX_CONFIG_ID_FRONTEND, FE_CONFIG_PTR, FE_CONFIG_SIZE,
+                                      (FE_CONFIG_HASH ^ deviceConfigHash), true, configCallback, TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+        status = TRX_Host_persistConfig(trxHostHandle, TRX_CONFIG_ID_FRONTEND);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+
+        /* Load the delta table for the MDR header channel plan */
+        uint16_t deltaTableLength = (((uint16_t)(newDeltaConfig[0] & 0x0FFF)) * sizeof(uint32_t)) + sizeof(uint32_t);
+
+        status = TRX_Host_storeConfig(trxHostHandle, DELTA_TABLE_CONFIG_ID, (uint8_t *)newDeltaConfig, deltaTableLength,
+                                      deltaConfigHash, true, configCallback, TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+
+        status = TRX_Host_persistConfig(trxHostHandle, DELTA_TABLE_CONFIG_ID);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+    }
+    //--------------------------------------------------------------------------
+
+    /* Store the TX commands and the MDR header */
+    MDR_cmds cmds;
+    setupMdrTx(trxHostHandle, &cmds);
+
+    /* Create the payload. Bytes 4 and 5 hold the sequence number */
+    uint8_t i;
+    for(i = 6U; i < TX_PACKET_LENGTH; i++)
+    {
+        txMdrPacket[i] = i - 5U;
+    }
+
+    /* Infinite loop transmitting one MDR packet every PACKET_INTERVAL */
+    while(1)
+    {
+        /* Update the sequence number */
+        txMdrPacket[4U] = (uint8_t)(sequenceNumber >> 8U);
+        txMdrPacket[5U] = (uint8_t)(sequenceNumber++);
+
+        /* Load the MDR packet. It is flushed from the TRX once loaded into the radio */
+        status = TRX_Host_storeStream(trxHostHandle,
+                                      MDR_PACKET_STREAM_ID,
+                                      txMdrPacket,
+                                      sizeof(txMdrPacket),
+                                      Stream_Retention_Flush_Streaming,
+                                      txCallback,
+                                      TRX_EventStreamStoreComplete);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(streamStoreCompleteSem, SemaphoreP_WAIT_FOREVER);
+
+        /* Submit the command chain to the radio (MDR header TX is the first command) */
+        status = TRX_Host_submitCmd(trxHostHandle, CMD_TX_MDR_HEADER_SLOT);
+        while(TRX_Host_Success != status);
+
+        /* Wait for the MDR packet TX to finish */
+        SemaphoreP_pend(finalCmdStatusSem, SemaphoreP_WAIT_FOREVER);
+
+        GPIO_toggle(CONFIG_GPIO_GLED);
+
+        /* Wait for packet interval */
+        usleep(PACKET_INTERVAL);
+    }
+}

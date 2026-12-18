@@ -37,214 +37,153 @@
 #include "PhySettings_trx_mdr.h"
 #include <ti/trx/TRX.h>
 
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_wisun.h"
-#define PTR_WISUN_RF_CONFIG  ((uint8_t *)LRF_mainRegConfig_wisun)
-
-
-#include <ti/trx/wisun/wisun_delta_tables_NA.h>
-#include <ti/trx/wisun/wisun_delta_tables_JP.h>
-#include <ti/trx/wisun/wisun_delta_tables_EU1.h>
+#include "wisun/wisun_delta_tables_NA_hash.h"
+#include "wisun/wisun_delta_tables_JP_hash.h"
+#include "wisun/wisun_delta_tables_EU1_hash.h"
 
 const uint8_t PhySettings_Trx_numSupportedMdrPhys = (sizeof(PhySettings_Trx_supportedMdrPhys) - sizeof(uint32_t))/sizeof(PhySettings_Trx_MdrRfEntry);
 
 PhySettings_Trx_MdrRfSetting PhySettings_Trx_supportedMdrPhys = {
-    .rfConfig = PTR_WISUN_RF_CONFIG,
-    .mappingTable = NULL,
+    .rfConfig = {
+        .pointer                        = ((uint8_t *)LRF_mainRegConfig),
+        .hash                           = LRF_mainRegConfig_HASH,
+        .rfMode                         = TRX_RF_MODE,
+        .rfConfigId                     = 1,
+    },
+    .mappingTable = &TRX_wisunMdrMappingTable,
     .phys = {
         {
-            .PhySettings_phyIndex       = PhySettings_Trx_MDRPHY_0,
+            .phyIndex                   = PhySettings_Trx_MDRPHY_0,
             .modem                      = TRX_RadioCommand_Modem_FSK,
             .header.fsk.fcs_mode        = 0, // CRC32
             .header.fsk.whitening       = 1, // Enabled
-            .PhySettings_phyName        = {"PHY 0: WiSUN Mode #2b, PhySettings_TEST_STUDIO_COMPL"},
-            .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-            .optionMask                 = TRX_PHY_FEATURE_FSK_MODE_2B_WISUN,
+            .phyName                    = {"PHY 0: WiSUN Mode #2b"},
+            .optionMask                 = TRX_PHY_FEATURE_FSK_MODE_2B,
             .loadDeltaTable             = true,
             .minChannel                 = 4,
             .maxChannel                 = 17,
-            .csSettlingTimeUs           = 52, // TODO: replace with SmartRF Studio defines per PHY
-            .csSamplePeriodUs           = 16, // TODO: replace with SmartRF Studio defines per PHY
-            .csTimeoutUsPerRegion       = {0, 80, 128, 160}, // Indexed by region
             .csRSSIOverridePerRegion    = {0,-87,-80,-83}, // Indexed by region
             .csWindowSamplesPerRegion   = {0,5,5,5}, // Indexed by region
             .csCountSamplesPerRegion    = {0,5,5,5}, // Indexed by region
-            .csExitCondPerRegion        = {TRX_CarrierSense_ExitCondition_WaitForIdle,
-                                           TRX_CarrierSense_ExitCondition_Fast,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy}, // Indexed by region
         },
         {
-            .PhySettings_phyIndex       = PhySettings_Trx_MDRPHY_1,
+            .phyIndex                   = PhySettings_Trx_MDRPHY_1,
             .modem                      = TRX_RadioCommand_Modem_FSK,
             .header.fsk.fcs_mode        = 0, // CRC32
             .header.fsk.whitening       = 1, // Enabled
-            .PhySettings_phyName        = {"PHY 1: WiSUN Mode #4b, PhySettings_TEST_STUDIO_COMPL"},
-            .PhySettings_testType       = PhySettings_TEST_STUDIO_COMPL,
-            .optionMask                 = TRX_PHY_FEATURE_FSK_MODE_4B_WISUN,
+            .phyName                    = {"PHY 1: WiSUN Mode #4b"},
+            .optionMask                 = TRX_PHY_FEATURE_FSK_MODE_4B,
             .loadDeltaTable             = true,
             .minChannel                 = 3,
             .maxChannel                 = 11,
-            .csSettlingTimeUs           = 41, // TODO: replace with SmartRF Studio defines per PHY
-            .csSamplePeriodUs           = 8, // TODO: replace with SmartRF Studio defines per PHY
-            .csTimeoutUsPerRegion       = {0, 40, 128, 160}, // Indexed by region
             .csRSSIOverridePerRegion    = {0,-83,-80,-83}, // Indexed by region
             .csWindowSamplesPerRegion   = {0,5,5,5}, // Indexed by region
             .csCountSamplesPerRegion    = {0,5,5,5}, // Indexed by region
-            .csExitCondPerRegion        = {TRX_CarrierSense_ExitCondition_WaitForIdle,
-                                           TRX_CarrierSense_ExitCondition_Fast,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy}, // Indexed by region
-        }, 
+        },
+#ifndef RADIO_NO_OFDM
         {
-            .PhySettings_phyIndex       = PhySettings_Trx_MDRPHY_2,
+            .phyIndex                   = PhySettings_Trx_MDRPHY_2,
             .modem                      = TRX_RadioCommand_Modem_OFDM,
             .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS3,
             .header.ofdm.scrambler      = 0U,
-            .PhySettings_phyName        = {"PHY 2: OFDM WiSUN Option 2 MCS 3, PhySettings_TEST_RF_PERF"},
-            .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-            .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_2_WISUN,
+            .phyName                    = {"PHY 2: OFDM WiSUN Option 2 MCS 3"},
+            .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_2,
             .loadDeltaTable             = false,
             .minChannel                 = 2,
             .maxChannel                 = 8,
-            .csSettlingTimeUs           = 29, // TODO: replace with SmartRF Studio defines per PHY
-            .csSamplePeriodUs           = 6, // TODO: replace with SmartRF Studio defines per PHY
-            .csTimeoutUsPerRegion       = {0, 128, 128, 160}, // Indexed by region
             .csRSSIOverridePerRegion    = {0,
                                            TRX_CarrierSenseRSSI_UsePHY,
                                            -80,
                                            TRX_CarrierSenseRSSI_UsePHY}, // Indexed by region
             .csWindowSamplesPerRegion   = {0,3,3,3}, // Indexed by region
             .csCountSamplesPerRegion    = {0,3,3,3}, // Indexed by region
-            .csExitCondPerRegion        = {TRX_CarrierSense_ExitCondition_WaitForIdle,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy}, // Indexed by region
         },
         {
-            .PhySettings_phyIndex       = PhySettings_Trx_MDRPHY_3,
+            .phyIndex                   = PhySettings_Trx_MDRPHY_3,
             .modem                      = TRX_RadioCommand_Modem_OFDM,
             .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS6,
             .header.ofdm.scrambler      = 0U,
-            .PhySettings_phyName        = {"PHY 3: OFDM WiSUN Option 2 MCS 6, PhySettings_TEST_RF_PERF"},
-            .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-            .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_2_WISUN,
+            .phyName                    = {"PHY 3: OFDM WiSUN Option 2 MCS 6"},
+            .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_2,
             .loadDeltaTable             = false,
             .minChannel                 = 2,
             .maxChannel                 = 8,
-            .csSettlingTimeUs           = 29, // TODO: replace with SmartRF Studio defines per PHY
-            .csSamplePeriodUs           = 6, // TODO: replace with SmartRF Studio defines per PHY
-            .csTimeoutUsPerRegion       = {0, 128, 128, 160}, // Indexed by region
             .csRSSIOverridePerRegion    = {0,
                                            TRX_CarrierSenseRSSI_UsePHY,
                                            -80,
                                            TRX_CarrierSenseRSSI_UsePHY}, // Indexed by region
             .csWindowSamplesPerRegion   = {0,3,3,3}, // Indexed by region
             .csCountSamplesPerRegion    = {0,3,3,3}, // Indexed by region
-            .csExitCondPerRegion        = {TRX_CarrierSense_ExitCondition_WaitForIdle,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy}, // Indexed by region
         },
         {
-            .PhySettings_phyIndex       = PhySettings_Trx_MDRPHY_4,
+            .phyIndex                   = PhySettings_Trx_MDRPHY_4,
             .modem                      = TRX_RadioCommand_Modem_OFDM,
             .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS4,
             .header.ofdm.scrambler      = 0U,
-            .PhySettings_phyName        = {"PHY 4: OFDM WiSUN Option 3 MCS 4, PhySettings_TEST_RF_PERF"},
-            .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-            .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_3MCS16_WISUN,
+            .phyName                    = {"PHY 4: OFDM WiSUN Option 3 MCS 4"},
+            .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_3MCS16,
             .loadDeltaTable             = false,
             .minChannel                 = 4,
             .maxChannel                 = 17,
-            .csSettlingTimeUs           = 29, // TODO: replace with SmartRF Studio defines per PHY
-            .csSamplePeriodUs           = 6, // TODO: replace with SmartRF Studio defines per PHY
-            .csTimeoutUsPerRegion       = {0, 128, 128, 160}, // Indexed by region
             .csRSSIOverridePerRegion    = {0,
                                            TRX_CarrierSenseRSSI_UsePHY,
                                            -80,
                                            TRX_CarrierSenseRSSI_UsePHY}, // Indexed by region
             .csWindowSamplesPerRegion   = {0,3,3,3}, // Indexed by region
             .csCountSamplesPerRegion    = {0,3,3,3}, // Indexed by region
-            .csExitCondPerRegion        = {TRX_CarrierSense_ExitCondition_WaitForIdle,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy}, // Indexed by region
         },
         {
-            .PhySettings_phyIndex       = PhySettings_Trx_MDRPHY_5,
+            .phyIndex                   = PhySettings_Trx_MDRPHY_5,
             .modem                      = TRX_RadioCommand_Modem_OFDM,
             .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS6,
             .header.ofdm.scrambler      = 0U,
-            .PhySettings_phyName        = {"PHY 5: OFDM WiSUN Option 3 MCS 6, PhySettings_TEST_RF_PERF"},
-            .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-            .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_3MCS16_WISUN,
+            .phyName                    = {"PHY 5: OFDM WiSUN Option 3 MCS 6"},
+            .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_3MCS16,
             .loadDeltaTable             = false,
             .minChannel                 = 4,
             .maxChannel                 = 17,
-            .csSettlingTimeUs           = 29, // TODO: replace with SmartRF Studio defines per PHY
-            .csSamplePeriodUs           = 6, // TODO: replace with SmartRF Studio defines per PHY
-            .csTimeoutUsPerRegion       = {0, 128, 128, 160}, // Indexed by region
             .csRSSIOverridePerRegion    = {0,
                                            TRX_CarrierSenseRSSI_UsePHY,
                                            -80,
                                            TRX_CarrierSenseRSSI_UsePHY}, // Indexed by region
             .csWindowSamplesPerRegion   = {0,3,3,3}, // Indexed by region
             .csCountSamplesPerRegion    = {0,3,3,3}, // Indexed by region
-            .csExitCondPerRegion        = {TRX_CarrierSense_ExitCondition_WaitForIdle,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy}, // Indexed by region
         },
         {
-            .PhySettings_phyIndex       = PhySettings_Trx_MDRPHY_6,
+            .phyIndex                   = PhySettings_Trx_MDRPHY_6,
             .modem                      = TRX_RadioCommand_Modem_OFDM,
             .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS4,
             .header.ofdm.scrambler      = 0U,
-            .PhySettings_phyName        = {"PHY 6: OFDM WiSUN Option 4 MCS 4, PhySettings_TEST_RF_PERF"},
-            .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-            .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_4MCS26_WISUN,
+            .phyName                    = {"PHY 6: OFDM WiSUN Option 4 MCS 4"},
+            .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_4MCS26,
             .loadDeltaTable             = false,
             .minChannel                 = 9,
             .maxChannel                 = 37,
-            .csSettlingTimeUs           = 29, // TODO: replace with SmartRF Studio defines per PHY
-            .csSamplePeriodUs           = 6, // TODO: replace with SmartRF Studio defines per PHY
-            .csTimeoutUsPerRegion       = {0, 128, 128, 160}, // Indexed by region
             .csRSSIOverridePerRegion    = {0,
                                            TRX_CarrierSenseRSSI_UsePHY,
                                            -80,
                                            TRX_CarrierSenseRSSI_UsePHY}, // Indexed by region
             .csWindowSamplesPerRegion   = {0,3,3,3}, // Indexed by region
             .csCountSamplesPerRegion    = {0,3,3,3}, // Indexed by region
-            .csExitCondPerRegion        = {TRX_CarrierSense_ExitCondition_WaitForIdle,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy}, // Indexed by region
         },
         {
-            .PhySettings_phyIndex       = PhySettings_Trx_MDRPHY_7,
+            .phyIndex                   = PhySettings_Trx_MDRPHY_7,
             .modem                      = TRX_RadioCommand_Modem_OFDM,
             .header.ofdm.rate           = TRX_PayloadHeader_SunOFDM_Rate_MCS6,
             .header.ofdm.scrambler      = 0U,
-            .PhySettings_phyName        = {"PHY 7: OFDM WiSUN Option 4 MCS 6, PhySettings_TEST_RF_PERF"},
-            .PhySettings_testType       = PhySettings_TEST_RF_PERF,
-            .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_4MCS26_WISUN,
+            .phyName                    = {"PHY 7: OFDM WiSUN Option 4 MCS 6"},
+            .optionMask                 = TRX_PHY_FEATURE_OFDM_OPTION_4MCS26,
             .loadDeltaTable             = false,
             .minChannel                 = 9,
             .maxChannel                 = 37,
-            .csSettlingTimeUs           = 29, // TODO: replace with SmartRF Studio defines per PHY
-            .csSamplePeriodUs           = 6, // TODO: replace with SmartRF Studio defines per PHY
-            .csTimeoutUsPerRegion       = {0, 128, 128, 160}, // Indexed by region
             .csRSSIOverridePerRegion    = {0,
                                            TRX_CarrierSenseRSSI_UsePHY,
                                            -80,
                                            TRX_CarrierSenseRSSI_UsePHY}, // Indexed by region
             .csWindowSamplesPerRegion   = {0,3,3,3}, // Indexed by region
             .csCountSamplesPerRegion    = {0,3,3,3}, // Indexed by region
-            .csExitCondPerRegion        = {TRX_CarrierSense_ExitCondition_WaitForIdle,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy,
-                                           TRX_CarrierSense_ExitCondition_WaitForBusy}, // Indexed by region
-        }        
+        }
+#endif
     }
 };
 
@@ -255,6 +194,7 @@ PhySettings_Trx_MdrRegionSetting PhySettings_Trx_supportedMdrRegions[] =
         .getChannelPlanId = NULL,
         .getChannelFromFreq = NULL,
         .getDeltaTable = NULL,
+        .getDeltaTableHash = NULL,
         .getBaseIndex = NULL,
         .getFreqFromChan = NULL,
     },
@@ -263,6 +203,7 @@ PhySettings_Trx_MdrRegionSetting PhySettings_Trx_supportedMdrRegions[] =
         .getChannelPlanId = &(get_wisun_channelPlanId_from_channelPlanIdIdx_NA),
         .getChannelFromFreq = &(get_wisun_channel_from_frequency_NA),
         .getDeltaTable = &(get_wisun_delta_table_NA),
+        .getDeltaTableHash = &(get_wisun_delta_table_hash_NA),
         .getBaseIndex = &(get_wisun_delta_table_baseindex_NA),
         .getFreqFromChan = &(get_wisun_frequency_from_channel_NA),
     },
@@ -271,6 +212,7 @@ PhySettings_Trx_MdrRegionSetting PhySettings_Trx_supportedMdrRegions[] =
         .getChannelPlanId = &(get_wisun_channelPlanId_from_channelPlanIdIdx_JP),
         .getChannelFromFreq = &(get_wisun_channel_from_frequency_JP),
         .getDeltaTable = &(get_wisun_delta_table_JP),
+        .getDeltaTableHash = &(get_wisun_delta_table_hash_JP),
         .getBaseIndex = &(get_wisun_delta_table_baseindex_JP),
         .getFreqFromChan = &(get_wisun_frequency_from_channel_JP),
     },
@@ -279,6 +221,7 @@ PhySettings_Trx_MdrRegionSetting PhySettings_Trx_supportedMdrRegions[] =
         .getChannelPlanId = &(get_wisun_channelPlanId_from_channelPlanIdIdx_EU1),
         .getChannelFromFreq = &(get_wisun_channel_from_frequency_EU1),
         .getDeltaTable = &(get_wisun_delta_table_EU1),
+        .getDeltaTableHash = &(get_wisun_delta_table_hash_EU1),
         .getBaseIndex = &(get_wisun_delta_table_baseindex_EU1),
         .getFreqFromChan = &(get_wisun_frequency_from_channel_EU1),
     },

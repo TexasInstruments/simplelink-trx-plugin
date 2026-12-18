@@ -46,7 +46,9 @@ const SFD = scripting.addModule("/ti/drivers/GPIO");
 const SFD_PIN = SFD.addInstance();
 SFD_PIN.$name             = "CONFIG_GPIO_SFD";
 SFD_PIN.gpioPin.$assign   = "boosterpack.25";
-SFD_PIN.mode              = "Output";
+SFD_PIN.mode              = "Input";
+SFD_PIN.pull              = "Pull Up";
+SFD_PIN.interruptTrigger  = "Rising Edge";
 
 /* ======== LED ======== */
 const LED = scripting.addModule("/ti/drivers/GPIO");

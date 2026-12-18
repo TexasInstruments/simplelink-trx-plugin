@@ -59,7 +59,7 @@
 /* Diagnostics specific files */
 #include "TestMode.h"
 #include "radio/radio.h"
-#include "radio/radio_pvt.h"
+#include "radio/radio_common.h"
 #include "PhySettings_trx.h"
 #include "PhySettings_trx_mdr.h"
 #include "radio_trx_mdr.h"
@@ -69,11 +69,8 @@
 #include <ti/trx/host/trx_host.h>
 #include <ti/trx/host/hal/platform.h>
 
-#ifdef TRX_CC1407
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_wisun.h"
-#define FE_CONFIG_SIZE (LRF_frontendRegConfig_wisun_byteCount)
-#define FE_CONFIG_PTR  ((uint8_t *)LRF_frontendRegConfig_wisun)
-#endif
+#define FE_CONFIG_SIZE (LRF_frontendRegConfig_byteCount)
+#define FE_CONFIG_PTR  ((uint8_t *)LRF_frontendRegConfig)
 
 /* POSIX */
 #include <pthread.h>
@@ -113,19 +110,17 @@
 /* Maximum Possible Channel. */
 #define MAX_CHANNEL    (1000)
 
-/* Default TX Power dBm. */
-#define DEFAULT_TX_POWER_DBM    (TRX_MAX_POWER)
+/* Default TX Power */
+#define DEFAULT_TX_POWER    (TRX_TxPower_Use_Max)
 
-/* Invalid RSSI Value. */
-#define INVALID_RSSI            (SCHAR_MAX)
+/* If a frequency table in a delta config is longer than this, it needs to be persisted */
+#define MAX_CONFIG_LEN_NO_PERSIST (112U)
 
 #define NUM_RF_CMDS (5U) // Cannot exceed TRX_MAX_NUM_COMMANDS
 
 #define TX_STREAM_ID                 (0U)
 #define MDR_TX_STREAM_ID             (1U)
 #define RX_STREAM_ID                 (1U)
-#define RF_CONFIG_ID                 (1U)
-#define MDR_FREQ_DELTA_CONFIG_ID     (2U)
 
 #define BIT_SHIFT_BY_ONE (1)
 
@@ -190,7 +185,7 @@ typedef uint32_t Radio_Event;
 /* Structure defining the OS primitives used by this radio. */
 typedef struct RadioOsPrimitives_t
 {
-    sem_t radioEvent;
+    sem_t radioEventSem;
 } RadioOsPrimitives;
 
 /* Structure defining the counters tracked by the radio. */
@@ -207,14 +202,25 @@ typedef struct RadioCounters_t
     uint32_t mdrCsBusy;
 } RadioCounters;
 
+typedef enum
+{
+    Radio_Trx_PaSel_Low,
+    Radio_Trx_PaSel_HighPeak,
+    Radio_Trx_PaSel_HighOfdm,
+    Radio_Trx_NumPaSel
+} Radio_Trx_PaSel;
+
 /* Structure defining all operational aspects of the radio. */
 typedef struct Radio_Trx_Object_t
 {
     bool isInit;
     bool mdrEnabled;
+    uint8_t mdrFreqDeltaConfigId;
     PhySettings_Trx_region region;
     uint32_t frequency;
-    int8_t txPower;
+    TRX_TxPower txPower[Radio_Trx_NumPaSel];
+    Radio_Trx_PaSel currentPaSel;
+    TRX_TxPa txPa;
     uint32_t packetsToTx;
     bool useTxInterval; // If true, set an interval between PER Tx
     uint8_t currentPhyIndex;
@@ -258,6 +264,10 @@ static void configureDefaultTxCmd(Radio_Trx_Object *handle);
 static void configureDefaultMdrCmds(Radio_Trx_Object *handle);
 static void configureDefaultTxTestCmd(Radio_Trx_Object *handle);
 static void configureDefaultRxTestCmd(Radio_Trx_Object *handle);
+
+static void setTxPaAndPower(TRX_Request_CommandStore_Transmit_Params *txParams);
+static void setTxTestPaAndPower(TRX_Request_CommandStore_TransmitTest_Params *txTestParams);
+
 static void resetRadioTrxObject(Radio_Trx_Object *handle);
 static void initOsPrimitives(Radio_Trx_Object *handle);
 static int composePayload(Radio_Trx_Object *handle, uint8_t *payload, uint32_t dataLength, uint16_t sequenceNumber);
@@ -274,6 +284,7 @@ static Radio_Event waitOnEvent(Radio_Trx_Object *handle);
 static void clearPendingEvents(Radio_Trx_Object *handle);
 
 static void clockNanoSleep(int32_t uSec);
+static bool initializeFrontendDeviceConfig(bool forceErase);
 
 /* Globals */
 
@@ -668,6 +679,28 @@ static void configSubmittedCallback(TRX_Host_Handle handle, uintptr_t pCmdStoreO
     signalEvent(pRadioObject, event);
 }
 
+static void rfModeCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
+                           TRX_Request *request, uint64_t events, uintptr_t arg)
+{
+    /* If this loops, something went wrong when a TRX_Host_utilSetRfMode was
+     * sent to the TRX */
+    Radio_Trx_Object *pRadioObject = (Radio_Trx_Object *)arg;
+
+    Radio_Event event = Radio_Event_None;
+
+    if(TRX_EventLastStatusError & events)
+    {
+        event |= Radio_Event_Error;
+    }
+
+    if(TRX_EventSetRfModeComplete & events)
+    {
+        event |= Radio_Event_RFMode_complete;
+    }
+
+    signalEvent(pRadioObject, event);
+}
+
 static void storeDeviceConfigCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
                            TRX_Request *request, uint64_t events, uintptr_t arg)
 {
@@ -683,6 +716,10 @@ static void storeDeviceConfigCallback(TRX_Host_Handle handle, uintptr_t pConfigD
     }
 
     if(TRX_EventDeviceConfigStoreComplete & events)
+    {
+        event |= Radio_Event_RFMode_complete;
+    }
+    if(TRX_EventDeviceConfigPersistComplete & events)
     {
         event |= Radio_Event_RFMode_complete;
     }
@@ -736,9 +773,7 @@ static void getRadioVersionCallback(TRX_Host_Handle handle, uintptr_t pCmdStoreO
 
 static void extractRssiAndTimestamp(uint8_t *payload, int8_t *rssi, uint32_t *timestamp)
 {
-
-    if(((radioObject.currentPhyIndex >= PHY_SETTINGS_GENFSK_PHY_INDEX_START) && (radioObject.currentPhyIndex <= PHY_SETTINGS_GENFSK_PHY_INDEX_END)) || //Gen FSK
-       ((radioObject.currentPhyIndex >= PHY_SETTINGS_XLR_PHY_INDEX_START) && (radioObject.currentPhyIndex <= PHY_SETTINGS_XLR_PHY_INDEX_END)))         //XLR
+    if (PhySettings_Trx_supportedPhys[radioObject.currentPhyIndex].packetType == PhySettings_PropPacket)
     {
         // +-----------------+---------+----------+-----------------------+
         // |        hdr/length (1B) | payload | rssi(1B) | timestamp (4B) |
@@ -813,7 +848,7 @@ static uint8_t getCmdSlot(TRX_Request_CommandStore *pCmdArray, uint8_t numCmds, 
 }
 
 
-static uint16_t getrfConfigSize(uint32_t *rfConfig)
+static uint16_t getRfConfigSize(uint32_t *rfConfig)
 {
     uint16_t size = (((uint16_t)(rfConfig[0] & 0x0FFF)) * sizeof(uint32_t)) + sizeof(uint32_t);
     return(size);
@@ -828,27 +863,12 @@ void Radio_Trx_init(void)
         .arg = (uintptr_t)&radioObject
     };
 
-    TRX_Host_Status status;
-    Radio_Event event = Radio_Event_None;
-
-    // Reset TRX by toggling the reset pin
-    GPIO_setConfig(TRX_RESET, GPIO_CFG_OUTPUT | GPIO_CFG_OUT_STR_HIGH | GPIO_CFG_OUT_HIGH);
-    GPIO_write(TRX_RESET, 0);
-    usleep(100); // keep reset low for 100us (empirically found)
-    GPIO_write(TRX_RESET, 1);
-    usleep(100); // wait for 100us after releasing reset
-
     rf_handle = TRX_Host_open(&params);
     resetRadioTrxObject(&radioObject);
     clearPendingEvents(&radioObject);
 
-    // Erase NV for a clean start
-    status = TRX_Host_eraseNv(rf_handle, configSubmittedCallback);
-    while(TRX_Host_Success != status);
-    while(!(event & Radio_Event_NV_Erase_Done) && !(event & Radio_Event_Error))
-    {
-        event = waitOnEvent(&radioObject);
-    }
+    // Load device config and frontend config
+    bool success = initializeFrontendDeviceConfig(false);
 
     configureDefaultRxCmd(&radioObject);
     configureDefaultTxCmd(&radioObject);
@@ -856,26 +876,7 @@ void Radio_Trx_init(void)
     configureDefaultTxTestCmd(&radioObject);
     configureDefaultRxTestCmd(&radioObject);
 
-    // Load the front end configuration
-    status = TRX_Host_storeConfig(rf_handle, TRX_CONFIG_ID_FRONTEND, FE_CONFIG_PTR, FE_CONFIG_SIZE,
-                                  0xDEADBEEF, true, configSubmittedCallback, TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
-    while(TRX_Host_Success != status);
-
-    while(!(event & Radio_Event_Config_Submitted) && !(event & Radio_Event_Error))
-    {
-        event = waitOnEvent(&radioObject);
-    }
-#ifdef TRX_CC1407
-    status = TRX_Host_persistConfig(rf_handle, TRX_CONFIG_ID_FRONTEND);
-    while(TRX_Host_Success != status);
-
-    while(!(event & Radio_Event_Config_Persisted) && !(event & Radio_Event_Error))
-    {
-        event = waitOnEvent(&radioObject);
-    }
-#endif
-
-    if(event & Radio_Event_Error)
+    if (!success)
     {
         radioObject.isInit = false;
     }
@@ -892,7 +893,16 @@ static void resetRadioTrxObject(Radio_Trx_Object *handle)
     memset(handle, 0, sizeof(Radio_Trx_Object));
 
     handle->frequency = DEFAULT_FREQ_KHZ;
-    handle->txPower = DEFAULT_TX_POWER_DBM;
+    handle->txPower[Radio_Trx_PaSel_Low] = DEFAULT_TX_POWER;
+    handle->txPower[Radio_Trx_PaSel_HighPeak] = DEFAULT_TX_POWER;
+    handle->txPower[Radio_Trx_PaSel_HighOfdm] = DEFAULT_TX_POWER;
+#ifdef RADIO_NO_HIGH_PA
+    handle->currentPaSel = Radio_Trx_PaSel_Low;
+    handle->txPa = TRX_TxPa_Low;
+#else
+    handle->currentPaSel = Radio_Trx_PaSel_HighPeak;
+    handle->txPa = TRX_TxPa_High;
+#endif
     handle->useTxInterval = false;
     handle->mdrEnabled = false;
     handle->currentPhyIndex = RADIO_NO_PHY;
@@ -918,7 +928,7 @@ static void resetStatistics(Radio_Trx_Object *handle)
 
 static void initOsPrimitives(Radio_Trx_Object *handle)
 {
-    int retc = sem_init(&handle->osPrimitives.radioEvent, 0U, 0U);
+    int retc = sem_init(&handle->osPrimitives.radioEventSem, 0U, 0U);
     while(0 != retc);
 }
 
@@ -974,20 +984,10 @@ static void configureDefaultTxCmd(Radio_Trx_Object *handle)
     pCmdTx->params.tx.phy1.option_mask = 0U;
     pCmdTx->params.tx.phy2.config_id = 0U;
     pCmdTx->params.tx.phy2.option_mask = 0U;
-    pCmdTx->params.tx.pa = TRX_TxPa_High;
+    pCmdTx->params.tx.pa = TRX_TxPa_Low;
     pCmdTx->params.tx.stream_id = 0U;
     pCmdTx->params.tx.frequency = handle->frequency;
     pCmdTx->params.tx.modem = TRX_RadioCommand_Modem_FSK;
-
-    if((handle->txPower == TRX_MAX_POWER) || (handle->txPower == TRX_MIN_POWER))
-    {
-        pCmdTx->params.tx.power.rawValue = handle->txPower;
-    }
-    else
-    {
-        pCmdTx->params.tx.power.dBm = handle->txPower;
-        pCmdTx->params.tx.power.fraction = 1; // +0.5 dBm. Total power = 21.5dBm
-    }
 }
 
 static void configureDefaultMdrCmds(Radio_Trx_Object *handle)
@@ -1012,20 +1012,10 @@ static void configureDefaultMdrCmds(Radio_Trx_Object *handle)
     pMdrTx->params.tx.phy1.option_mask = 0U;
     pMdrTx->params.tx.phy2.config_id = 0U;
     pMdrTx->params.tx.phy2.option_mask = 0U;
-    pMdrTx->params.tx.pa = TRX_TxPa_High;
+    pMdrTx->params.tx.pa = TRX_TxPa_Low;
     pMdrTx->params.tx.stream_id = 0U;
     pMdrTx->params.tx.frequency = handle->frequency;
     pMdrTx->params.tx.modem = TRX_RadioCommand_Modem_FSK;
-
-    if((handle->txPower == TRX_MAX_POWER) || (handle->txPower == TRX_MIN_POWER))
-    {
-        pMdrTx->params.tx.power.rawValue = handle->txPower;
-    }
-    else
-    {
-        pMdrTx->params.tx.power.dBm = handle->txPower;
-        pMdrTx->params.tx.power.fraction = 1; // +0.5 dBm. Total power = 21.5dBm
-    }
 
     // CS Cmd
     TRX_Request_CommandStore *pCs = &(handle->commands.cs);
@@ -1051,7 +1041,7 @@ static void configureDefaultMdrCmds(Radio_Trx_Object *handle)
     pCs->params.cs.rssi_override = -87;
     pCs->params.cs.rssi_window = 5;
     pCs->params.cs.rssi_count = 5;
-    pCs->params.cs.exit_condition = TRX_CarrierSense_ExitCondition_WaitForBusy;
+    pCs->params.cs.exit_condition = TRX_CarrierSense_ExitCondition_Fast;
     pCs->params.cs.timeout = 0U;
 
     // MDR CS Cmd
@@ -1078,7 +1068,7 @@ static void configureDefaultMdrCmds(Radio_Trx_Object *handle)
     pMdrCs->params.cs.rssi_override = -87;
     pMdrCs->params.cs.rssi_window = 5;
     pMdrCs->params.cs.rssi_count = 5;
-    pMdrCs->params.cs.exit_condition = TRX_CarrierSense_ExitCondition_WaitForBusy;
+    pMdrCs->params.cs.exit_condition = TRX_CarrierSense_ExitCondition_Fast;
     pMdrCs->params.cs.timeout = 0U;
 }
 
@@ -1108,16 +1098,6 @@ static void configureDefaultTxTestCmd(Radio_Trx_Object *handle)
     pTxTest->params.txTest.frequency = handle->frequency;
     pTxTest->params.txTest.modem = TRX_RadioCommand_Modem_FSK;
     pTxTest->params.txTest.mode = TRX_TxTestMode_Unmodulated;
-
-    if((handle->txPower == TRX_MAX_POWER) || (handle->txPower == TRX_MIN_POWER))
-    {
-        pTxTest->params.txTest.power.rawValue = handle->txPower;
-    }
-    else
-    {
-        pTxTest->params.txTest.power.dBm = handle->txPower;
-        pTxTest->params.txTest.power.fraction = 1; // +0.5 dBm. Total power = 21.5dBm
-    }
 }
 
 
@@ -1154,6 +1134,58 @@ static void configureDefaultRxTestCmd(Radio_Trx_Object *handle)
     pRxTest->params.rxTest.test_discard_packets  = true;
 }
 
+static void setTxPaAndPower(TRX_Request_CommandStore_Transmit_Params *txParams)
+{
+    /* Set pa type based on modem type and selected PA */
+    if (TRX_RadioCommand_Modem_OFDM == txParams->modem)
+    {
+        txParams->pa = TRX_TxPa_High;
+        txParams->power = radioObject.txPower[Radio_Trx_PaSel_HighOfdm];
+    }
+    else
+    {
+        txParams->pa = radioObject.txPa;
+        if (radioObject.txPa == TRX_TxPa_High)
+        {
+            txParams->power = radioObject.txPower[Radio_Trx_PaSel_HighPeak];
+        }
+        else
+        {
+            txParams->power = radioObject.txPower[Radio_Trx_PaSel_Low];
+        }
+    }
+}
+
+static void setTxTestPaAndPower(TRX_Request_CommandStore_TransmitTest_Params *txTestParams)
+{
+    /* Set pa type based on modem type and selected PA */
+    if (TRX_RadioCommand_Modem_OFDM == txTestParams->modem)
+    {
+        txTestParams->pa = TRX_TxPa_High;
+        /* Use peak setting for unmodulated TX in OFDM PHYs */
+        if (txTestParams->mode == TRX_TxTestMode_Unmodulated)
+        {
+            txTestParams->power = radioObject.txPower[Radio_Trx_PaSel_HighPeak];
+        }
+        else
+        {
+            txTestParams->power = radioObject.txPower[Radio_Trx_PaSel_HighOfdm];
+        }
+    }
+    else
+    {
+        txTestParams->pa = radioObject.txPa;
+        if (radioObject.txPa == TRX_TxPa_High)
+        {
+            txTestParams->power = radioObject.txPower[Radio_Trx_PaSel_HighPeak];
+        }
+        else
+        {
+            txTestParams->power = radioObject.txPower[Radio_Trx_PaSel_Low];
+        }
+    }
+}
+
 void Radio_Trx_cancelRx(void)
 {
     clearPendingEvents(&radioObject);
@@ -1175,17 +1207,332 @@ void Radio_Trx_cancelTx(void)
     (void)TRX_Host_stopCmd(rf_handle, radioObject.commands.txCmdSlot, TRX_Command_StopType_Hard);
 }
 
+static bool initializeFrontendDeviceConfig(bool forceErase)
+{
+    TRX_DeviceConfigData deviceConfig = {
+        .dioConfig = {
+            .dio0 = DIO0_HIGH_Z,
+            .dio2 = DIO2_HIGH_PA,
+            .dio3 = DIO3_LOW_PA_AND_LNA,
+            .dio4 = DIO4_HIGH_Z,
+            .dio5 = DIO5_HIGH_Z,
+            .dio6 = DIO6_HIGH_Z,
+            .dio7 = DIO7_HIGH_Z,
+        },
+        .clockConfig = TRX_ClockConfig_XOSC,
+        .voltageConfig = TRX_VoltageConfig_DCDC,
+        .reserved = 0U,
+        .powerMode = {
+            .dwellTimeUs = 0U,
+            .powerPolicy = TRX_PowerPolicy_StandbyDisallow,
+            .flashPolicy = TRX_FlashPolicy_KeepEnabledInIdle, /* Use this to get lower turnaround time */
+            .reserved = 0U,
+        },
+        .rfMode = TRX_RfMode_SUN,
+        .clockSettings = {
+            .q1Cap = 0x23U,
+            .q2Cap = 0x23U,
+            .xtalIref = 5U,
+            .tcxoType = TRX_TcxoType_ClippedSine,
+            .tcxoWaitDelay = 125U,     // Units of 16 us
+            .reserved = 0U,
+        },
+    };
+    bool loadConfig = true;
+    Radio_Event event = Radio_Event_None;
+    TRX_Host_Status status;
+    /* Calculate a hash over the device config and use in combination with the frontend config hash to see if the
+       either of those configs has changed. An alternative is to read the device config stored in the TRX, but the method of a
+       hash is presumably faster since it does not include SPI communication. */
+    uint16_t deviceConfigHash = TRX_Host_computeCRC16((uint8_t *)&deviceConfig, sizeof(deviceConfig));
+    if (!forceErase)
+    {
+        /* Check if the config is present */
+        uint32_t refFrontend;
+
+        if (TRX_Host_getConfigReference(rf_handle, TRX_CONFIG_ID_FRONTEND, &refFrontend) == TRX_Host_Success)
+        {
+            if (refFrontend == (LRF_frontendRegConfig_HASH ^ deviceConfigHash))
+            {
+                /* Correct device config and frontend config are already present no need to update NV memory now */
+                loadConfig = false;
+            }
+        }
+    }
+    /* Load the config only if not present. This ensures minimal startup time and avoids doing unnecessary erase cycles on the NV memory */
+    if (loadConfig)
+    {
+        status = TRX_Host_eraseNv(rf_handle, configSubmittedCallback);
+        if (TRX_Host_Success != status)
+        {
+            return false;
+        }
+        while(!(event & Radio_Event_NV_Erase_Done) && !(event & Radio_Event_Error))
+        {
+            event = waitOnEvent(&radioObject);
+        }
+        if (event & Radio_Event_Error)
+        {
+            return false;
+        }
+
+        /* Load the device configuration into the TRX */
+        status = TRX_Host_storeDeviceConfig(rf_handle, &deviceConfig, storeDeviceConfigCallback);
+        if (TRX_Host_Success != status)
+        {
+            return false;
+        }
+        while(!(event & Radio_Event_RFMode_complete) && !(event & Radio_Event_Error))
+        {
+            event = waitOnEvent(&radioObject);
+        }
+        if (event & Radio_Event_Error)
+        {
+            return false;
+        }
+        /* Persist the device config */
+        status = TRX_Host_persistDeviceConfig(rf_handle, false, storeDeviceConfigCallback);
+        if (TRX_Host_Success != status)
+        {
+            return false;
+        }
+        while(!(event & Radio_Event_RFMode_complete) && !(event & Radio_Event_Error))
+        {
+            event = waitOnEvent(&radioObject);
+        }
+        if (event & Radio_Event_Error)
+        {
+            return false;
+        }
+
+        // Load the front end configuration
+        status = TRX_Host_storeConfig(rf_handle, TRX_CONFIG_ID_FRONTEND, FE_CONFIG_PTR, FE_CONFIG_SIZE,
+                                      (LRF_frontendRegConfig_HASH ^ deviceConfigHash), true,
+                                      configSubmittedCallback, TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
+        if (TRX_Host_Success != status)
+        {
+            return false;
+        }
+        while(!(event & Radio_Event_Config_Submitted) && !(event & Radio_Event_Error))
+        {
+            event = waitOnEvent(&radioObject);
+        }
+        if (event & Radio_Event_Error)
+        {
+            return false;
+        }
+        status = TRX_Host_persistConfig(rf_handle, TRX_CONFIG_ID_FRONTEND);
+        if (TRX_Host_Success != status)
+        {
+            return false;
+        }
+        while(!(event & Radio_Event_Config_Persisted) && !(event & Radio_Event_Error))
+        {
+            event = waitOnEvent(&radioObject);
+        }
+        if (event & Radio_Event_Error)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool configurePhyAndDeltaTableIfNeeded(const PhySettings_Trx_RfConfig *rfConfig, const uint32_t *newDeltaConfig, uint32_t deltaTableHash)
+{
+    bool radioStatus = true;
+    uint32_t refConfig;
+    bool eraseFlash = false;
+    bool rfConfigDone = false;
+    bool deltaConfigDone = false;
+    TRX_Host_Status status;
+    // Check if a config is already present in the slot
+    if (TRX_Host_getConfigReference(rf_handle, rfConfig->rfConfigId, &refConfig) == TRX_Host_Success)
+    {
+        if (refConfig == rfConfig->hash)
+        {
+            rfConfigDone = true;
+        }
+        else
+        {
+            // A different configuration is already present, erase NV to free it up
+            eraseFlash = true;
+        }
+    }
+    uint16_t deltaConfigSize = 0;
+    if (newDeltaConfig != NULL)
+    {
+        deltaConfigSize = (((uint16_t)(newDeltaConfig[0] & 0x0FFF)) * sizeof(uint32_t)) + sizeof(uint32_t);
+        if (deltaConfigSize > MAX_CONFIG_LEN_NO_PERSIST)
+        {
+            // Delta config needs to be persisted
+            radioObject.mdrFreqDeltaConfigId = MDR_FREQ_PERSISTED_DELTA_CONFIG_ID;
+            if (TRX_Host_getConfigReference(rf_handle, MDR_FREQ_PERSISTED_DELTA_CONFIG_ID, &refConfig) == TRX_Host_Success)
+            {
+                if (refConfig == deltaTableHash)
+                {
+                    deltaConfigDone = true;
+                }
+                else
+                {
+                    // A different configuration is already present, erase NV to free it up
+                    eraseFlash = true;
+                }                
+            }
+        }
+        else
+        {
+            radioObject.mdrFreqDeltaConfigId = MDR_FREQ_DELTA_CONFIG_ID;
+        }
+    }
+    else 
+    {
+        // No delta config to program
+        deltaConfigDone = true;
+    }
+    if (eraseFlash)
+    {
+        // A different configuration is already present, erase NV to free it up
+        initializeFrontendDeviceConfig(true);
+        rfConfigDone = false;
+        if (newDeltaConfig != NULL)
+        {
+            deltaConfigDone = false;
+        }
+    }
+    if (!rfConfigDone || newDeltaConfig != NULL)
+    {
+        // Load configuration to the TRX
+        clearPendingEvents(&radioObject);
+
+        uint16_t rfConfigSize = getRfConfigSize((uint32_t *)rfConfig->pointer);
+        uint8_t persistConfigId = 0; // 0 means no persist
+        while ((!rfConfigDone || !deltaConfigDone) && radioStatus)
+        {
+            // Load configuration to the TRX
+            clearPendingEvents(&radioObject);
+            if (!rfConfigDone)
+            {
+                status = TRX_Host_storeConfig(rf_handle, rfConfig->rfConfigId,
+                                            rfConfig->pointer,
+                                            rfConfigSize, rfConfig->hash, true,
+                                            configSubmittedCallback,
+                                            TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
+                persistConfigId = rfConfig->rfConfigId;
+            }
+            else
+            {
+                if (radioObject.mdrFreqDeltaConfigId == MDR_FREQ_PERSISTED_DELTA_CONFIG_ID)
+                {
+                    persistConfigId = MDR_FREQ_PERSISTED_DELTA_CONFIG_ID;
+                }
+                else
+                {
+                    persistConfigId = 0; // 0 means no persist
+                }
+                status = TRX_Host_storeConfig(rf_handle, radioObject.mdrFreqDeltaConfigId,
+                                            (uint8_t *)newDeltaConfig, deltaConfigSize,
+                                            deltaTableHash, true,
+                                            configSubmittedCallback,
+                                            TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
+            }
+            if(TRX_Host_Success == status)
+            {
+                Radio_Event event = Radio_Event_None;
+                while(!(event & Radio_Event_Config_Submitted) && !(event & Radio_Event_Error))
+                {
+                    event = waitOnEvent(&radioObject);
+                }
+                if (persistConfigId != 0)
+                {
+                    status = TRX_Host_persistConfig(rf_handle, persistConfigId);
+                    while(TRX_Host_Success != status);
+                    while(!(event & Radio_Event_Config_Persisted) && !(event & Radio_Event_Error))
+                    {
+                        event = waitOnEvent(&radioObject);
+                    }
+                    if (event & Radio_Event_Config_Persisted)
+                    {
+                        if (!rfConfigDone)
+                        {
+                            rfConfigDone = true;
+                        }
+                        else
+                        {
+                            deltaConfigDone = true;
+                        }
+                    }
+                    else if (!eraseFlash)
+                    {
+                        // If the configuration failed and we haven't erased it yet, erase and retry
+                        eraseFlash = true;
+                        initializeFrontendDeviceConfig(true);
+                        // Make sure to re-program the rfConfig even if it was done successfully
+                        rfConfigDone = false;
+                    }
+                    else
+                    {
+                        radioStatus = false;
+                    }
+                }
+                else
+                {
+                    /* Non-persist is only used with delta config */
+                    deltaConfigDone = true;
+                }
+            }
+            else
+            {
+                radioStatus = false;
+            }
+        }
+    }
+    // Update modem image
+    status = TRX_Host_utilSetRfMode(rf_handle, rfConfig->rfMode, rfModeCallback);
+    if(TRX_Host_Success == status)
+    {
+        Radio_Event event = Radio_Event_None;
+        while(!(event & Radio_Event_RFMode_complete) && !(event & Radio_Event_Error))
+        {
+            event = waitOnEvent(&radioObject);
+        }
+    }
+    else
+    {
+        radioStatus = false;
+    }
+
+    return radioStatus;
+}
+
+static bool configurePhyIfNeeded(const PhySettings_Trx_RfConfig *rfConfig)
+{
+    return configurePhyAndDeltaTableIfNeeded(rfConfig, NULL, 0);
+}
+
 bool Radio_Trx_setupPhy(uint8_t phyIndex, uint8_t phyIndex2)
 {
-    // Disable standby on host if you want to enable standby on the TRX. Known issue, will be fixed in next release.
-    (void)Power_disablePolicy();
     uint8_t *prevRfConfig = NULL;
     const uint32_t *prevDeltaConfig = NULL;
-    TRX_Host_Status status = TRX_Host_Success;
     bool radioStatus = true;
     bool mdr = radioObject.mdrEnabled;
     PhySettings_Trx_region region = radioObject.region;
-    uint8_t RfModeSetting = TRX_RfMode_SUN;
+
+    if (!mdr)
+    {
+        if (phyIndex >= Num_Phy_Settings || PhySettings_Trx_supportedPhys[phyIndex].rfConfig.pointer == NULL)
+        {
+            return false;
+        }
+    }
+    else
+    {
+        if (phyIndex >= Num_MdrPhy_Settings || (phyIndex2 != RADIO_NO_PHY && phyIndex2 >= Num_MdrPhy_Settings) ||
+            PhySettings_Trx_supportedMdrPhys.rfConfig.pointer == NULL)
+        {
+            return false;
+        }
+    }
 
     if(!radioObject.isInit)
     {
@@ -1200,114 +1547,29 @@ bool Radio_Trx_setupPhy(uint8_t phyIndex, uint8_t phyIndex2)
             if(RADIO_NO_PHY != radioObject.currentPhyIndex)
             {
                 // Replace the previous configuration with the newly requested one
-                prevRfConfig = PhySettings_Trx_supportedPhys[radioObject.currentPhyIndex].rfConfig;
+                prevRfConfig = PhySettings_Trx_supportedPhys[radioObject.currentPhyIndex].rfConfig.pointer;
             }
         }
         else
         {
             if(RADIO_NO_PHY != radioObject.currentPhyIndex)
             {
-                prevRfConfig = PhySettings_Trx_supportedMdrPhys.rfConfig;
-                prevDeltaConfig = getDeltaConfig(radioObject.region, radioObject.currentPhyIndex);
+                prevRfConfig = PhySettings_Trx_supportedMdrPhys.rfConfig.pointer;
+                prevDeltaConfig = getDeltaConfig(radioObject.region, radioObject.currentPhyIndex, NULL);
             }
         }
     }
 
     if(!mdr)
     {
-        // Only update the configuration if it's changes
-        if(prevRfConfig != (uint8_t *)PhySettings_Trx_supportedPhys[phyIndex].rfConfig)
+        // Only update the configuration if it's changed
+        if(prevRfConfig != (uint8_t *)PhySettings_Trx_supportedPhys[phyIndex].rfConfig.pointer)
         {
-            // Load configuration to the TRX
-            clearPendingEvents(&radioObject);
-
-            uint16_t rfConfigSize = getrfConfigSize((uint32_t *)PhySettings_Trx_supportedPhys[phyIndex].rfConfig);
-
-            // Either only 1 phy or 2 MDR phys
-            status = TRX_Host_storeConfig(rf_handle, RF_CONFIG_ID,
-                                          PhySettings_Trx_supportedPhys[phyIndex].rfConfig,
-                                          rfConfigSize, 0xDEADBEEF, true,
-                                          configSubmittedCallback,
-                                          TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
-            if(TRX_Host_Success == status)
-            {
-                Radio_Event event = Radio_Event_None;
-                while(!(event & Radio_Event_Config_Submitted) && !(event & Radio_Event_Error))
-                {
-                    event = waitOnEvent(&radioObject);
-                }
-
-                status = TRX_Host_persistConfig(rf_handle, RF_CONFIG_ID);
-                while(TRX_Host_Success != status);
-                while(!(event & Radio_Event_Config_Persisted) && !(event & Radio_Event_Error))
-                {
-                    event = waitOnEvent(&radioObject);
-                }
-            }
-            else
-            {
-                radioStatus = false;
-            }
-
+            radioStatus = configurePhyIfNeeded(&PhySettings_Trx_supportedPhys[phyIndex].rfConfig);
         }
-
         radioObject.currentPhyIndex = phyIndex;
         // Set 2nd phy to no-phy
         radioObject.currentPhyIndex2 = RADIO_NO_PHY;
-
-        //update modem image
-        // ADDING A NEW PHY: this selects the radio RF mode for the PHY. A new
-        // SUN FSK/OFDM/OQPSK PHY falls into the default branch and needs no
-        // change. Only add/adjust a branch here if the PHY needs a non-SUN RF
-        // mode - keep it consistent with the range macros in PhySettings_trx.h.
-        if (phyIndex == PhySettings_Trx_PHY_15) // for Narrow Band GFSK PHY, we need a different peak AGC RF Mode
-        {
-            RfModeSetting = TRX_RfMode_PropFSKPeakAGC;
-        }
-        else if((phyIndex >= PHY_SETTINGS_GENFSK_PHY_INDEX_START) && (phyIndex <= PHY_SETTINGS_GENFSK_PHY_INDEX_END)) //Gen FSK
-        {
-            RfModeSetting = TRX_RfMode_PropFSK;
-        }
-        else if ((phyIndex >= PHY_SETTINGS_XLR_PHY_INDEX_START) && (phyIndex <= PHY_SETTINGS_XLR_PHY_INDEX_END)) //XLR
-        {
-            RfModeSetting = TRX_RfMode_XLR;
-        }
-        else //rest of PHYs all use TRX_RfMode_SUN
-        {
-             RfModeSetting = TRX_RfMode_SUN;
-        }
-
-        TRX_DeviceConfigData deviceConfig = {
-            .dioConfig = {
-                .dio0 = DIO0_UNCHANGED,
-                .dio2 = DIO2_HIGH_PA,
-                .dio3 = DIO3_LOW_PA_AND_LNA,
-                .dio4 = DIO4_UNCHANGED,
-                .dio5 = DIO5_UNCHANGED,
-                .dio6 = DIO6_UNCHANGED,
-                .dio7 = DIO7_UNCHANGED,
-            },
-            .clockConfig = TRX_ClockConfig_XOSC,
-            .powerMode = {
-                .dwellTimeUs = 0U,
-                .powerPolicy = (TRX_PowerPolicy)0,
-            },
-            .rfMode = (TRX_RfMode)RfModeSetting,
-        };
-        status = TRX_Host_storeDeviceConfig(rf_handle, deviceConfig, storeDeviceConfigCallback);
-
-        if(TRX_Host_Success == status)
-        {
-            Radio_Event event = Radio_Event_None;
-            while(!(event & Radio_Event_RFMode_complete) && !(event & Radio_Event_Error))
-            {
-                event = waitOnEvent(&radioObject);
-            }
-        }
-        else
-        {
-            radioStatus = false;
-        }
 
         // update radio commands
         radioObject.commands.tx.params.tx.modem = PhySettings_Trx_supportedPhys[phyIndex].modem;
@@ -1315,10 +1577,10 @@ bool Radio_Trx_setupPhy(uint8_t phyIndex, uint8_t phyIndex2)
         radioObject.commands.rx.params.rx.modem = PhySettings_Trx_supportedPhys[phyIndex].modem;
         radioObject.commands.rxTest.params.txTest.modem = PhySettings_Trx_supportedPhys[phyIndex].modem;
 
-        radioObject.commands.tx.params.tx.phy0.config_id = RF_CONFIG_ID;
-        radioObject.commands.txTest.params.txTest.phy0.config_id = RF_CONFIG_ID;
-        radioObject.commands.rx.params.rx.phy0.config_id= RF_CONFIG_ID;
-        radioObject.commands.rxTest.params.rxTest.phy0.config_id = RF_CONFIG_ID;
+        radioObject.commands.tx.params.tx.phy0.config_id = PhySettings_Trx_supportedPhys[phyIndex].rfConfig.rfConfigId;
+        radioObject.commands.txTest.params.txTest.phy0.config_id = PhySettings_Trx_supportedPhys[phyIndex].rfConfig.rfConfigId;
+        radioObject.commands.rx.params.rx.phy0.config_id= PhySettings_Trx_supportedPhys[phyIndex].rfConfig.rfConfigId;
+        radioObject.commands.rxTest.params.rxTest.phy0.config_id = PhySettings_Trx_supportedPhys[phyIndex].rfConfig.rfConfigId;
 
         radioObject.commands.tx.params.tx.phy0.option_mask = PhySettings_Trx_supportedPhys[phyIndex].optionMask;
         radioObject.commands.txTest.params.txTest.phy0.option_mask = PhySettings_Trx_supportedPhys[phyIndex].optionMask;
@@ -1328,66 +1590,20 @@ bool Radio_Trx_setupPhy(uint8_t phyIndex, uint8_t phyIndex2)
     else
     {
         bool isSecondPhy = (RADIO_NO_PHY != phyIndex2);
-        if(prevRfConfig != ((uint8_t *)PhySettings_Trx_supportedMdrPhys.rfConfig))
-        {
-            // Load configuration to the TRX
-            clearPendingEvents(&radioObject);
-
-            uint16_t rfConfigSize = getrfConfigSize((uint32_t *)PhySettings_Trx_supportedMdrPhys.rfConfig);
-
-            // Either only 1 phy or 2 MDR phys
-            status = TRX_Host_storeConfig(rf_handle, RF_CONFIG_ID,
-                                          PhySettings_Trx_supportedMdrPhys.rfConfig,
-                                          rfConfigSize, 0xDEADBEEF, true,
-                                          configSubmittedCallback,
-                                          TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
-
-            if(TRX_Host_Success == status)
-            {
-                Radio_Event event = Radio_Event_None;
-                while(!(event & Radio_Event_Config_Submitted) && !(event & Radio_Event_Error))
-                {
-                    event = waitOnEvent(&radioObject);
-                }
-
-                status = TRX_Host_persistConfig(rf_handle, RF_CONFIG_ID);
-                while(TRX_Host_Success != status);
-                while(!(event & Radio_Event_Config_Persisted) && !(event & Radio_Event_Error))
-                {
-                    event = waitOnEvent(&radioObject);
-                }
-            }
-            else
-            {
-                radioStatus = false;
-            }
-        }
+        const uint32_t *newDeltaConfig = NULL;
+        uint32_t deltaTableHash = 0;
         if(PhySettings_Trx_supportedMdrPhys.phys[phyIndex].loadDeltaTable)
         {
-            const uint32_t *newDeltaConfig = NULL;
-            newDeltaConfig = getDeltaConfig(radioObject.region, phyIndex);
-            if(prevDeltaConfig != newDeltaConfig)
+            newDeltaConfig = getDeltaConfig(radioObject.region, phyIndex, &deltaTableHash);
+            if(prevDeltaConfig == newDeltaConfig)
             {
-                uint16_t deltaTableLength = (((uint16_t)(newDeltaConfig[0] & 0x0FFF)) * sizeof(uint32_t)) + sizeof(uint32_t);
-
-                status = TRX_Host_storeConfig(rf_handle, MDR_FREQ_DELTA_CONFIG_ID,
-                                              (uint8_t *)newDeltaConfig,
-                                              deltaTableLength, 0xCAFEB0BA, true,
-                                              configSubmittedCallback,
-                                              TRX_EventConfigStoreComplete);
-                if(TRX_Host_Success == status)
-                {
-                    Radio_Event event = Radio_Event_None;
-                    while(!(event & Radio_Event_Config_Submitted) && !(event & Radio_Event_Error))
-                    {
-                        event = waitOnEvent(&radioObject);
-                    }
-                }
-                else
-                {
-                    radioStatus = false;
-                }
+                newDeltaConfig = NULL;
             }
+        }
+
+        if(prevRfConfig != ((uint8_t *)PhySettings_Trx_supportedMdrPhys.rfConfig.pointer) || newDeltaConfig != NULL)
+        {
+            radioStatus = configurePhyAndDeltaTableIfNeeded(&PhySettings_Trx_supportedMdrPhys.rfConfig, newDeltaConfig, deltaTableHash);
         }
 
         radioObject.currentPhyIndex = phyIndex;
@@ -1398,11 +1614,11 @@ bool Radio_Trx_setupPhy(uint8_t phyIndex, uint8_t phyIndex2)
         radioObject.commands.rxTest.params.txTest.modem = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].modem;
         radioObject.commands.cs.params.cs.modem = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].modem;
 
-        radioObject.commands.tx.params.tx.phy0.config_id = RF_CONFIG_ID;
-        radioObject.commands.txTest.params.txTest.phy0.config_id = RF_CONFIG_ID;
-        radioObject.commands.rx.params.rx.phy0.config_id= RF_CONFIG_ID;
-        radioObject.commands.rxTest.params.rxTest.phy0.config_id = RF_CONFIG_ID;
-        radioObject.commands.cs.params.cs.phy0.config_id = RF_CONFIG_ID;
+        radioObject.commands.tx.params.tx.phy0.config_id = PhySettings_Trx_supportedMdrPhys.rfConfig.rfConfigId;
+        radioObject.commands.txTest.params.txTest.phy0.config_id = PhySettings_Trx_supportedMdrPhys.rfConfig.rfConfigId;
+        radioObject.commands.rx.params.rx.phy0.config_id= PhySettings_Trx_supportedMdrPhys.rfConfig.rfConfigId;
+        radioObject.commands.rxTest.params.rxTest.phy0.config_id = PhySettings_Trx_supportedMdrPhys.rfConfig.rfConfigId;
+        radioObject.commands.cs.params.cs.phy0.config_id = PhySettings_Trx_supportedMdrPhys.rfConfig.rfConfigId;
 
         radioObject.commands.tx.params.tx.phy0.option_mask = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].optionMask;
         radioObject.commands.txTest.params.txTest.phy0.option_mask = PhySettings_Trx_supportedMdrPhys.phys[phyIndex].optionMask;
@@ -1415,12 +1631,12 @@ bool Radio_Trx_setupPhy(uint8_t phyIndex, uint8_t phyIndex2)
             // setup mdrTx command
             radioObject.currentPhyIndex2 = phyIndex2;
             radioObject.commands.mdrTx.params.tx.modem = PhySettings_Trx_supportedMdrPhys.phys[phyIndex2].modem;
-            radioObject.commands.mdrTx.params.tx.phy0.config_id = RF_CONFIG_ID;
+            radioObject.commands.mdrTx.params.tx.phy0.config_id = PhySettings_Trx_supportedMdrPhys.rfConfig.rfConfigId;
             radioObject.commands.mdrTx.params.tx.phy0.option_mask = PhySettings_Trx_supportedMdrPhys.phys[phyIndex2].optionMask;
 
             // setup mdrCs command
             radioObject.commands.mdrCs.params.cs.modem = PhySettings_Trx_supportedMdrPhys.phys[phyIndex2].modem;
-            radioObject.commands.mdrCs.params.cs.phy0.config_id = RF_CONFIG_ID;
+            radioObject.commands.mdrCs.params.cs.phy0.config_id = PhySettings_Trx_supportedMdrPhys.rfConfig.rfConfigId;
             radioObject.commands.mdrCs.params.cs.phy0.option_mask = PhySettings_Trx_supportedMdrPhys.phys[phyIndex2].optionMask;
 
         }
@@ -1432,12 +1648,16 @@ bool Radio_Trx_enableMdr(uint8_t region)
 {
     if(region > 0)
     {
+        /* MDR requires a second PHY to be configured and the current PHY must support delta tables */
+        if((radioObject.currentPhyIndex2 == RADIO_NO_PHY) ||
+           (radioObject.currentPhyIndex >= PhySettings_Trx_numSupportedMdrPhys) ||
+           (!PhySettings_Trx_supportedMdrPhys.phys[radioObject.currentPhyIndex].loadDeltaTable))
+        {
+            return false;
+        }
+
         radioObject.mdrEnabled = true;
         radioObject.region = region;
-
-        uint32_t *pData = (uint32_t *)(PhySettings_Trx_supportedMdrPhys.rfConfig);
-        TRX_WisunMdrMappingTable *wisun_map = (TRX_WisunMdrMappingTable *)&(pData[12]);
-        PhySettings_Trx_supportedMdrPhys.mappingTable = wisun_map;
     }
     else
     {
@@ -1468,80 +1688,71 @@ bool Radio_Trx_packetTx(uint16_t numPkts, uint32_t *pktLen)
     pCmdTx->allow_delay = false;
     pCmdTx->params.tx.stream_id = TX_STREAM_ID;
 
-    /** Set pa type based on modem type */
-    if(TRX_RadioCommand_Modem_FSK == pCmdTx->params.tx.modem)
-    {
-        pCmdTx->params.tx.pa = TRX_TxPa_High;
-    }
-    else if(TRX_RadioCommand_Modem_OFDM == pCmdTx->params.tx.modem)
-    {
-        pCmdTx->params.tx.pa = TRX_TxPa_High;
-    }
+    setTxPaAndPower(&pCmdTx->params.tx);
 
-        while(0U != radioObject.packetsToTx)
+    while(0U != radioObject.packetsToTx)
+    {
+        totPktLength = composePayload(&radioObject, txPayload, *pktLen, sequenceNumber);
+        if(0 > totPktLength)
         {
-            totPktLength = composePayload(&radioObject, txPayload, *pktLen, sequenceNumber);
-            if(0 > totPktLength)
-            {
-                retval = false;
-                goto endPacketTx;
-            }
-
-            /** Load the TX command */
-            TRX_Host_Status status = TRX_Host_storeCmds(rf_handle, pCmdTx, 1U, NULL, txCallback,
-                                                    TRX_EventCmdStatus|TRX_EventCmdStoreComplete|TRX_EventCmdSubmitComplete);
-            if(TRX_Host_Success != status)
-            {
-                retval = false;
-                goto endPacketTx;
-            }
-
-            if(((radioObject.currentPhyIndex >= PHY_SETTINGS_GENFSK_PHY_INDEX_START) && (radioObject.currentPhyIndex <= PHY_SETTINGS_GENFSK_PHY_INDEX_END)) ||
-               ((radioObject.currentPhyIndex >= PHY_SETTINGS_XLR_PHY_INDEX_START) && (radioObject.currentPhyIndex <= PHY_SETTINGS_XLR_PHY_INDEX_END)))
-            {
-                //adjust the length and the txpayload ptr
-                ptrTxPayload = &txPayload[sizeof(TRX_PayloadHeader_Common)-1];
-                totPktLength = ((*pktLen)&0xFF) + TRX_PAYLOADHEADER_LEN_GENFSK; //OOB Gen FSK PHYs have only 1 byte length field
-            }
-
-            /** Load the stream of data to transmit */
-            status = TRX_Host_storeStream(rf_handle, TX_STREAM_ID, ptrTxPayload, totPktLength,
-                                          Stream_Retention_Flush_Streaming, txCallback,
-                                          TRX_EventLastStatusError);
-            if(TRX_Host_Success != status)
-            {
-                retval = false;
-                goto endPacketTx;
-            }
-
-            // Issue TX
-            clearPendingEvents(&radioObject);
-            retval = issueTxCmd(&radioObject, txCallback);
-            if(radioObject.useTxInterval)
-            {
-                clockNanoSleep(RADIO_PER_TX_INTERVAL_US);
-            }
-
-            Radio_Event event = Radio_Event_None;
-            while(!(Radio_Event_Error & event) && !(Radio_Event_Tx_Done & event))
-            {
-                event = waitOnEvent(&radioObject);
-            }
-
-            if(Radio_Event_Error & event)
-            {
-                // There was a failure to TX a packet
-                retval = false;
-                break;
-            }
-            else
-            {
-                radioObject.packetsToTx -= 1;
-                sequenceNumber++;
-            }
+            retval = false;
+            goto endPacketTx;
         }
-        // Reset sequence number after all packets have been transmitted
-        sequenceNumber=0;
+
+        /** Load the TX command */
+        TRX_Host_Status status = TRX_Host_storeCmds(rf_handle, pCmdTx, 1U, NULL, txCallback,
+                                                TRX_EventCmdStatus|TRX_EventCmdStoreComplete|TRX_EventCmdSubmitComplete);
+        if(TRX_Host_Success != status)
+        {
+            retval = false;
+            goto endPacketTx;
+        }
+
+        if (PhySettings_Trx_supportedPhys[radioObject.currentPhyIndex].packetType == PhySettings_PropPacket)
+        {
+            //adjust the length and the txpayload ptr
+            ptrTxPayload = &txPayload[sizeof(TRX_PayloadHeader_Common)-1];
+            totPktLength = ((*pktLen)&0xFF) + TRX_PAYLOADHEADER_LEN_GENFSK; //OOB Gen FSK PHYs have only 1 byte length field
+        }
+
+        /** Load the stream of data to transmit */
+        status = TRX_Host_storeStream(rf_handle, TX_STREAM_ID, ptrTxPayload, totPktLength,
+                                        Stream_Retention_Flush_Streaming, txCallback,
+                                        TRX_EventLastStatusError);
+        if(TRX_Host_Success != status)
+        {
+            retval = false;
+            goto endPacketTx;
+        }
+
+        // Issue TX
+        clearPendingEvents(&radioObject);
+        retval = issueTxCmd(&radioObject, txCallback);
+        if(radioObject.useTxInterval)
+        {
+            clockNanoSleep(RADIO_PER_TX_INTERVAL_US);
+        }
+
+        Radio_Event event = Radio_Event_None;
+        while(!(Radio_Event_Error & event) && !(Radio_Event_Tx_Done & event))
+        {
+            event = waitOnEvent(&radioObject);
+        }
+
+        if(Radio_Event_Error & event)
+        {
+            // There was a failure to TX a packet
+            retval = false;
+            break;
+        }
+        else
+        {
+            radioObject.packetsToTx -= 1;
+            sequenceNumber++;
+        }
+    }
+    // Reset sequence number after all packets have been transmitted
+    sequenceNumber=0;
 endPacketTx:
     return (retval);
 }
@@ -1563,20 +1774,11 @@ static int composePayload(Radio_Trx_Object *handle, uint8_t *payload, uint32_t d
     totalLength = i + dataLength - sizeof(sequenceNumber);
 
     /** Update the PHY header **/
-    // ADDING A NEW PHY: the over-the-air payload header is chosen by modem type
-    // (and, within FSK/OFDM, by the PHY-index ranges from PhySettings_trx.h).
-    // A new PHY that reuses an existing modem + header format works here with no
-    // change. Add a branch only if the PHY uses a modem or header layout not
-    // already handled below; an unsupported modem returns totalLength = -1.
-    if(TRX_RadioCommand_Modem_FSK == handle->commands.tx.params.tx.modem)
+    // ADDING A NEW PHY: the over-the-air payload header is chosen by the packetType field.
+    // Make sure to choose the one matching the packet and add a new one if needed.
+    switch (PhySettings_Trx_supportedPhys[handle->currentPhyIndex].packetType)
     {
-        if(((handle->currentPhyIndex >= PHY_SETTINGS_GENFSK_PHY_INDEX_START) && (handle->currentPhyIndex <= PHY_SETTINGS_GENFSK_PHY_INDEX_END)) || //Gen FSK
-           ((handle->currentPhyIndex >= PHY_SETTINGS_XLR_PHY_INDEX_START) && (handle->currentPhyIndex <= PHY_SETTINGS_XLR_PHY_INDEX_END)))         //XLR
-        {
-            payload[sizeof(TRX_PayloadHeader)-1] = (dataLength & 0xFF); //OOB Gen FSK PHYs use 1 byte for length field: use last byte
-        }
-        else //SUN FSK
-        {
+        case PhySettings_SunFSKPacket:
             ((TRX_PayloadHeader_SunFSK *)payload)->length = dataLength; // This length excludes the header
             ((TRX_PayloadHeader_SunFSK *)payload)->modulation = TRX_PayloadHeader_Modulation_FSK; // 0U = FSK
             ((TRX_PayloadHeader_SunFSK *)payload)->mode_switch = 0U; // 0U = No mode switch
@@ -1590,24 +1792,19 @@ static int composePayload(Radio_Trx_Object *handle, uint8_t *payload, uint32_t d
                 ((TRX_PayloadHeader_SunFSK *)payload)->fcs_mode = PhySettings_Trx_supportedPhys[handle->currentPhyIndex].header.fsk.fcs_mode;
                 ((TRX_PayloadHeader_SunFSK *)payload)->whitening = PhySettings_Trx_supportedPhys[handle->currentPhyIndex].header.fsk.whitening;
             }
-        } //sun fsk or gen fsk check
-    }
-    else if(TRX_RadioCommand_Modem_OQPSK == handle->commands.tx.params.tx.modem)
-    {
-        ((TRX_PayloadHeader_SUNOQPSK *)payload)->length = dataLength; // This length excludes the header
-        ((TRX_PayloadHeader_SUNOQPSK *)payload)->rate_mode = TRX_PayloadHeader_SunOQPSK_RateMode3_50kbps;
-        ((TRX_PayloadHeader_SUNOQPSK *)payload)->modulation = TRX_PayloadHeader_Modulation_OQPSK;
-    }
-    else if(TRX_RadioCommand_Modem_OFDM == handle->commands.tx.params.tx.modem)
-    {
-        if((handle->currentPhyIndex >= PHY_SETTINGS_OFDMLR_PHY_INDEX_START) && (handle->currentPhyIndex <= PHY_SETTINGS_OFDMLR_PHY_INDEX_END)) // OFDM-LR
-        {
-            ((TRX_PayloadHeader_OFDMLR *)payload)->length = dataLength; // This length excludes the header
-            ((TRX_PayloadHeader_OFDMLR *)payload)->rate = PhySettings_Trx_supportedPhys[handle->currentPhyIndex].header.ofdm.rate; // DSSS
-            ((TRX_PayloadHeader_OFDMLR *)payload)->modulation = TRX_PayloadHeader_Modulation_OFDM;
-        }
-        else // SUN OFDM
-        {
+            break;
+
+        case PhySettings_PropPacket:
+            payload[sizeof(TRX_PayloadHeader)-1] = (dataLength & 0xFF); //OOB Gen FSK PHYs use 1 byte for length field: use last byte
+            break;
+
+        case PhySettings_SunOQPSKPacket:
+            ((TRX_PayloadHeader_SUNOQPSK *)payload)->length = dataLength; // This length excludes the header
+            ((TRX_PayloadHeader_SUNOQPSK *)payload)->rate_mode = TRX_PayloadHeader_SunOQPSK_RateMode3_50kbps;
+            ((TRX_PayloadHeader_SUNOQPSK *)payload)->modulation = TRX_PayloadHeader_Modulation_OQPSK;
+            break;
+
+        case PhySettings_SunOFDMPacket:
             ((TRX_PayloadHeader_SunOFDM *)payload)->length = dataLength; // This length excludes the header
             ((TRX_PayloadHeader_SunOFDM *)payload)->modulation = TRX_PayloadHeader_Modulation_OFDM;
             ((TRX_PayloadHeader_SunOFDM *)payload)->newPhyId = 0U;
@@ -1622,12 +1819,18 @@ static int composePayload(Radio_Trx_Object *handle, uint8_t *payload, uint32_t d
                 ((TRX_PayloadHeader_SunOFDM *)payload)->rate = PhySettings_Trx_supportedPhys[handle->currentPhyIndex].header.ofdm.rate; // MCS
                 ((TRX_PayloadHeader_SunOFDM *)payload)->scrambler = PhySettings_Trx_supportedPhys[handle->currentPhyIndex].header.ofdm.scrambler;
             }
-        }
-    }
-    else
-    {
-        // Unsupported modem
-        totalLength = -1;
+            break;
+
+        case PhySettings_OFDMLRPacket:
+            ((TRX_PayloadHeader_OFDMLR *)payload)->length = dataLength; // This length excludes the header
+            ((TRX_PayloadHeader_OFDMLR *)payload)->rate = PhySettings_Trx_supportedPhys[handle->currentPhyIndex].header.ofdm.rate; // DSSS
+            ((TRX_PayloadHeader_OFDMLR *)payload)->modulation = TRX_PayloadHeader_Modulation_OFDM;
+            break;
+
+        default:
+            // Unsupported packet format
+            totalLength = -1;
+            break;
     }
 
     for (; i < totalLength; i++)
@@ -1673,6 +1876,8 @@ bool Radio_Trx_packetMdrTx(uint16_t numPkts, uint32_t *pktLen)
                 pCmdTx->allow_delay = false;
                 pCmdTx->params.tx.stream_id = TX_STREAM_ID;
 
+                setTxPaAndPower(&pCmdTx->params.tx);
+
                 pCmdMdrTx->cmd_id = TRX_RadioCommand_Transmit;
                 pCmdMdrTx->enable_on_true = false;
                 pCmdMdrTx->enable_on_false = false;
@@ -1683,15 +1888,7 @@ bool Radio_Trx_packetMdrTx(uint16_t numPkts, uint32_t *pktLen)
                 pCmdMdrTx->allow_delay = false;
                 pCmdMdrTx->params.tx.stream_id = MDR_TX_STREAM_ID;
 
-                /** Set pa type based on modem type */
-                if(TRX_RadioCommand_Modem_FSK == pCmdMdrTx->params.tx.modem)
-                {
-                    pCmdMdrTx->params.tx.pa = TRX_TxPa_High;
-                }
-                else if(TRX_RadioCommand_Modem_OFDM == pCmdMdrTx->params.tx.modem)
-                {
-                    pCmdMdrTx->params.tx.pa = TRX_TxPa_High;
-                }
+                setTxPaAndPower(&pCmdMdrTx->params.tx);
 
                 retval = true;
                 while(0U != radioObject.packetsToTx)
@@ -1815,16 +2012,7 @@ bool Radio_Trx_packetMdrCsTx(uint16_t numPkts, uint32_t *pktLen)
                 pCmdTx->allow_delay = false;
                 pCmdTx->params.tx.stream_id = TX_STREAM_ID;
 
-                /** Set pa type based on modem type */
-                if(TRX_RadioCommand_Modem_FSK == pCmdTx->params.tx.modem)
-                {
-                    pCmdTx->params.tx.pa = TRX_TxPa_High;
-                }
-                else if(TRX_RadioCommand_Modem_OFDM == pCmdTx->params.tx.modem)
-                {
-                    pCmdTx->params.tx.pa = TRX_TxPa_High;
-                }
-
+                setTxPaAndPower(&pCmdTx->params.tx);
 
                 pCmdMdrCs->cmd_id = TRX_RadioCommand_CarrierSense;
                 pCmdMdrCs->enable_on_true = false;
@@ -1844,15 +2032,7 @@ bool Radio_Trx_packetMdrCsTx(uint16_t numPkts, uint32_t *pktLen)
                 pCmdMdrTx->allow_delay = false;
                 pCmdMdrTx->params.tx.stream_id = MDR_TX_STREAM_ID;
 
-                /** Set pa type based on modem type */
-                if(TRX_RadioCommand_Modem_FSK == pCmdMdrTx->params.tx.modem)
-                {
-                    pCmdMdrTx->params.tx.pa = TRX_TxPa_High;
-                }
-                else if(TRX_RadioCommand_Modem_OFDM == pCmdMdrTx->params.tx.modem)
-                {
-                    pCmdMdrTx->params.tx.pa = TRX_TxPa_High;
-                }
+                setTxPaAndPower(&pCmdMdrTx->params.tx);
 
                 // Set Delta Frequency
                 int32_t tempFreq = pCmdMdrTx->params.tx.frequency;
@@ -1971,15 +2151,7 @@ bool Radio_Trx_packetCsTx(uint16_t numPkts, uint32_t *pktLen)
             int32_t tempFreq = pCmdTx->params.tx.frequency;
             pCmdTx->params.tx.frequency = 0U;
 
-            /** Set pa type based on modem type */
-            if(TRX_RadioCommand_Modem_FSK == pCmdTx->params.tx.modem)
-            {
-                pCmdTx->params.tx.pa = TRX_TxPa_High;
-            }
-            else if(TRX_RadioCommand_Modem_OFDM == pCmdTx->params.tx.modem)
-            {
-                pCmdTx->params.tx.pa = TRX_TxPa_High;
-            }
+            setTxPaAndPower(&pCmdTx->params.tx);
 
             retval = true;
             while(0U != radioObject.packetsToTx)
@@ -2240,7 +2412,7 @@ static bool setChannelPlan(Radio_Trx_Object *handle)
 {
     bool retval = false;
     TRX_Request_CommandStore *pCmdRx = &(handle->commands.rx);
-    pCmdRx->params.rx.phy1.config_id = MDR_FREQ_DELTA_CONFIG_ID;
+    pCmdRx->params.rx.phy1.config_id = handle->mdrFreqDeltaConfigId;
     pCmdRx->params.rx.phy1.option_mask = 0U;
 
     // set the base index into optionMask1
@@ -2327,12 +2499,12 @@ static void signalEvent(Radio_Trx_Object *handle, Radio_Event evt)
     uintptr_t key = HwiP_disable();
     handle->evt |= evt;
     HwiP_restore(key);
-    (void)sem_post(&handle->osPrimitives.radioEvent);
+    (void)sem_post(&handle->osPrimitives.radioEventSem);
 }
 
 static Radio_Event waitOnEvent(Radio_Trx_Object *handle)
 {
-    (void)sem_wait(&handle->osPrimitives.radioEvent);
+    (void)sem_wait(&handle->osPrimitives.radioEventSem);
     uintptr_t key = HwiP_disable();
     Radio_Event evt = handle->evt;
     handle->evt = Radio_Event_None;
@@ -2343,7 +2515,7 @@ static Radio_Event waitOnEvent(Radio_Trx_Object *handle)
 static void clearPendingEvents(Radio_Trx_Object *handle)
 {
     /* Remove all pending semaphores */
-    while(sem_trywait(&handle->osPrimitives.radioEvent) == 0);
+    while(sem_trywait(&handle->osPrimitives.radioEventSem) == 0);
     handle->evt = Radio_Event_None;
 }
 
@@ -2359,17 +2531,10 @@ bool Radio_Trx_contTx(bool cw)
     pCmdTxTest->chain_conflict_policy = TRX_ConflictPolicy_AlwaysInterrupt;
     pCmdTxTest->allow_delay = false;
     pCmdTxTest->params.txTest.stream_id = 0U;
-    pCmdTxTest->params.txTest.mode = (true == cw) ? TRX_TxTestMode_Unmodulated : TRX_TxTestMode_PN9;
+    pCmdTxTest->params.txTest.mode = (cw) ? TRX_TxTestMode_Unmodulated : TRX_TxTestMode_PN9;
 
-    /** Set pa type based on modem type */
-    if(TRX_RadioCommand_Modem_FSK == pCmdTxTest->params.tx.modem)
-    {
-        pCmdTxTest->params.tx.pa = TRX_TxPa_High;
-    }
-    else if(TRX_RadioCommand_Modem_OFDM == pCmdTxTest->params.tx.modem)
-    {
-        pCmdTxTest->params.tx.pa = TRX_TxPa_High;
-    }
+    /* Set pa type based on modem type */
+    setTxTestPaAndPower(&pCmdTxTest->params.txTest);
 
     bool retval = true;
     TRX_Host_Status status = TRX_Host_storeCmds(rf_handle, pCmdTxTest, 1U, NULL, txTestCallback,
@@ -2504,41 +2669,187 @@ void Radio_Trx_getFreq(RF_Frequency *freqs)
     }
 }
 
-bool Radio_Trx_setPower(int8_t i8TxPowerDbm)
+static const TRX_TxPowerLevels *getTxPowerLevels(void)
 {
-    radioObject.txPower = i8TxPowerDbm;
-    TRX_Request_CommandStore *pCmdTx = &(radioObject.commands.tx);
-    TRX_Request_CommandStore *pCmdMdrTx = &(radioObject.commands.mdrTx);
-    TRX_Request_CommandStore *pCmdTxTest = &(radioObject.commands.txTest);
-
-    if((i8TxPowerDbm == TRX_MAX_POWER) || (i8TxPowerDbm == TRX_MIN_POWER))
+    switch (radioObject.currentPaSel)
     {
-        pCmdTx->params.tx.power.rawValue = i8TxPowerDbm;
-        pCmdMdrTx->params.tx.power.rawValue = i8TxPowerDbm;
-        pCmdTxTest->params.tx.power.rawValue = i8TxPowerDbm;
+#ifndef RADIO_NO_LOW_PA
+        case Radio_Trx_PaSel_Low:
+            return &TRX_txPowerLevels;
+#endif
+#ifndef RADIO_NO_HIGH_PA
+        case Radio_Trx_PaSel_HighPeak:
+            return &TRX_txPowerLevelsHigh;
+#ifndef RADIO_NO_OFDM
+        case Radio_Trx_PaSel_HighOfdm:
+            return &TRX_txPowerLevelsHighOfdm;
+#endif
+#endif
+        default:
+            return NULL;
+    }
+}
+
+static bool setTxPower(TRX_TxPower txPower)
+{
+    const TRX_TxPowerLevels *txPowerLevels = getTxPowerLevels();
+    if (txPowerLevels == NULL)
+    {
+        return false;
+    }
+    if (txPower.rawValue != TRX_TxPower_Use_Max.rawValue && txPower.rawValue != TRX_TxPower_Use_Min.rawValue)
+    {
+        if (txPower.rawValue < txPowerLevels->powerLevels[0].rawValue || txPower.rawValue > txPowerLevels->powerLevels[txPowerLevels->numEntries - 1].rawValue)
+        {
+            // Selected TX power is outside the range of available power levels
+            return false;
+        }
+    }
+    radioObject.txPower[radioObject.currentPaSel] = txPower;
+    return true;
+}
+
+static int8_t getTxPowerRaw(void)
+{
+    const TRX_TxPowerLevels *txPowerLevels = getTxPowerLevels();
+    if (txPowerLevels == NULL)
+    {
+        return RADIO_ERROR_VALUE;
+    }
+    TRX_TxPower txPowerSetting = radioObject.txPower[radioObject.currentPaSel];
+    if (txPowerSetting.rawValue == TRX_TxPower_Use_Min.rawValue)
+    {
+        return txPowerLevels->powerLevels[0].rawValue;
+    }
+    else if (txPowerSetting.rawValue == TRX_TxPower_Use_Max.rawValue)
+    {
+        return txPowerLevels->powerLevels[txPowerLevels->numEntries - 1].rawValue;
+    }
+    else if (txPowerSetting.rawValue < txPowerLevels->powerLevels[0].rawValue)
+    {
+        return RADIO_ERROR_VALUE;
     }
     else
     {
-        pCmdTx->params.tx.power.dBm = i8TxPowerDbm;
-        pCmdMdrTx->params.tx.power.dBm = i8TxPowerDbm;
-        pCmdTxTest->params.tx.power.dBm = i8TxPowerDbm;
-
-        pCmdTx->params.tx.power.fraction = 1; // +0.5 dBm. Total power = 21.5dBm
-        pCmdMdrTx->params.tx.power.fraction = 1; // +0.5 dBm. Total power = 21.5dBm
-        pCmdTxTest->params.tx.power.fraction = 1; // +0.5 dBm. Total power = 21.5dBm
+        for (int i = 1; i < txPowerLevels->numEntries; i++)
+        {
+            if (txPowerSetting.rawValue < txPowerLevels->powerLevels[i].rawValue)
+            {
+                return txPowerLevels->powerLevels[i - 1].rawValue;
+            }
+        }
+        if (txPowerSetting.rawValue == txPowerLevels->powerLevels[txPowerLevels->numEntries - 1].rawValue || txPowerSetting.rawValue == TRX_TxPower_Use_Max.rawValue)
+        {
+            return txPowerLevels->powerLevels[txPowerLevels->numEntries - 1].rawValue;
+        }
     }
+    return RADIO_ERROR_VALUE;
+}
 
-    return true;
+bool Radio_Trx_setPower(int8_t i8TxPowerDbm)
+{
+    TRX_TxPower txPower;
+    if((i8TxPowerDbm == TRX_MAX_POWER) || (i8TxPowerDbm == TRX_MIN_POWER))
+    {
+        txPower.rawValue = i8TxPowerDbm;
+        return setTxPower(txPower);
+    }
+    else
+    {
+        txPower.dBm = i8TxPowerDbm;
+        txPower.fraction = 0;
+        return setTxPower(txPower);
+    }
 }
 
 int8_t Radio_Trx_getPower(void)
 {
-    return (radioObject.txPower);
+    TRX_TxPower txPower;
+    txPower.rawValue = getTxPowerRaw();
+    if (txPower.rawValue == RADIO_ERROR_VALUE)
+    {
+        return RADIO_ERROR_VALUE;
+    }
+    return txPower.dBm;
+}
+
+bool Radio_Trx_setPower0p5dBmStep(int8_t i8Power0p5)
+{
+    TRX_TxPower txPower;
+    txPower.rawValue = i8Power0p5;
+    return setTxPower(txPower);
+}
+
+int8_t Radio_Trx_getPower0p5dBmStep(void)
+{
+    return getTxPowerRaw();
+}
+
+bool Radio_Trx_setPaSelection(int8_t newPaSel)
+{
+    bool ok = false;
+#ifndef RADIO_NO_LOW_PA
+    if (newPaSel == (int8_t)Radio_Trx_PaSel_Low)
+    {
+        ok = true;
+    }
+#endif
+#ifndef RADIO_NO_HIGH_PA
+    if (newPaSel == (int8_t)Radio_Trx_PaSel_HighPeak)
+    {
+        ok = true;
+    }
+#ifndef RADIO_NO_OFDM
+    if (newPaSel == (int8_t)Radio_Trx_PaSel_HighOfdm)
+    {
+        ok = true;
+    }
+#endif
+#endif
+    if (!ok)
+    {
+        return false;
+    }
+    radioObject.currentPaSel = (Radio_Trx_PaSel) newPaSel;
+    return true;
+}
+
+int8_t Radio_Trx_getPaSelection(void)
+{
+    return (int8_t)radioObject.currentPaSel;
+}
+
+bool Radio_Trx_setActivePa(int8_t newPa)
+{
+    bool ok = false;
+#ifndef RADIO_NO_LOW_PA
+    if (newPa == (int8_t)TRX_TxPa_Low)
+    {
+        ok = true;
+    }
+#endif
+#ifndef RADIO_NO_HIGH_PA
+    if (newPa == (int8_t)TRX_TxPa_High)
+    {
+        ok = true;
+    }
+#endif
+    if (!ok)
+    {
+        return false;
+    }
+    radioObject.txPa = (TRX_TxPa) newPa;
+    return true;
+}
+
+int8_t Radio_Trx_getActivePa(void)
+{
+    return (int8_t)radioObject.txPa;
 }
 
 int8_t Radio_Trx_getCurrentRssi(void)
 {
-    radioObject.statistics.currRssi = INVALID_RSSI;
+    radioObject.statistics.currRssi = TRX_RSSI_INVALID;
     clearPendingEvents(&radioObject);
     TRX_Host_Status status = TRX_Host_utilGetRssi(rf_handle, getRssiCallback);
 
@@ -2616,14 +2927,14 @@ char *Radio_Trx_getPhyName(uint8_t phyIndex)
     if(!radioObject.mdrEnabled)
     {
         if (phyIndex < PhySettings_Trx_numSupportedPhys)
-            return PhySettings_Trx_supportedPhys[phyIndex].PhySettings_phyName;
+            return PhySettings_Trx_supportedPhys[phyIndex].phyName;
         else
             return "Bad Index.";
     }
     else
     {
         if (phyIndex < PhySettings_Trx_numSupportedMdrPhys)
-            return PhySettings_Trx_supportedMdrPhys.phys[phyIndex].PhySettings_phyName;
+            return PhySettings_Trx_supportedMdrPhys.phys[phyIndex].phyName;
         else
             return "Bad Index.";
     }
@@ -2683,34 +2994,40 @@ static void clockNanoSleep(int32_t uSec)
     } while ((-1 == sleepRetVal) && (errno = EINTR));
 }
 
-void Radio_Trx_registerFxns(Radio_Fxns *fxns){
-    fxns->init = Radio_Trx_init;
-    fxns->setupPhy = Radio_Trx_setupPhy;
-    fxns->enableMdr = Radio_Trx_enableMdr;
-    fxns->packetTx = Radio_Trx_packetTx;
-    fxns->packetRx = Radio_Trx_packetRx;
-    fxns->packetMdrTx = Radio_Trx_packetMdrTx;
-    fxns->packetMdrRx = Radio_Trx_packetMdrRx;
-    fxns->packetMdrCsTx = Radio_Trx_packetMdrCsTx;
-    fxns->packetCsTx = Radio_Trx_packetCsTx;
-    fxns->contTx = Radio_Trx_contTx;
-    fxns->contRx = Radio_Trx_contRx;
-    fxns->setFreq = Radio_Trx_setFreq;
-    fxns->getFreq = Radio_Trx_getFreq;
-    fxns->setPower = Radio_Trx_setPower;
-    fxns->getPower = Radio_Trx_getPower;
-    fxns->getCurrentRssi = Radio_Trx_getCurrentRssi;
-    fxns->getAvgRssi = Radio_Trx_getAvgRssi;
-    fxns->getMinRssi = Radio_Trx_getMinRssi;
-    fxns->getMaxRssi = Radio_Trx_getMaxRssi;
-    fxns->cancelRx = Radio_Trx_cancelRx;
-    fxns->cancelTx = Radio_Trx_cancelTx;
-    fxns->getNumRxPackets = Radio_Trx_getNumRxPackets;
-    fxns->getNumRxPacketsNok = Radio_Trx_getNumRxPacketsNok;
-    fxns->getNumRxSync = Radio_Trx_getNumRxSync;
-     fxns->getRxPhyIndex = Radio_Trx_getRxPhyIndex;
-    fxns->checkPacketLength = Radio_Trx_checkPacketLength;
-    fxns->getNumSupportedPhys = Radio_Trx_getNumSupportedPhys;
-    fxns->getPhyName = Radio_Trx_getPhyName;
-    fxns->getRadioVersion = Radio_Trx_getRadioVersion;
+void Radio_Trx_registerFxns(Radio_All_Fxns *fxns){
+    fxns->basic.init = Radio_Trx_init;
+    fxns->basic.setupPhy = Radio_Trx_setupPhy;
+    fxns->basic.enableMdr = Radio_Trx_enableMdr;
+    fxns->basic.packetTx = Radio_Trx_packetTx;
+    fxns->basic.packetRx = Radio_Trx_packetRx;
+    fxns->basic.packetMdrTx = Radio_Trx_packetMdrTx;
+    fxns->basic.packetMdrRx = Radio_Trx_packetMdrRx;
+    fxns->basic.packetMdrCsTx = Radio_Trx_packetMdrCsTx;
+    fxns->basic.packetCsTx = Radio_Trx_packetCsTx;
+    fxns->basic.contTx = Radio_Trx_contTx;
+    fxns->basic.contRx = Radio_Trx_contRx;
+    fxns->basic.setFreq = Radio_Trx_setFreq;
+    fxns->basic.getFreq = Radio_Trx_getFreq;
+    fxns->basic.setPower = Radio_Trx_setPower;
+    fxns->basic.getPower = Radio_Trx_getPower;
+    fxns->basic.getCurrentRssi = Radio_Trx_getCurrentRssi;
+    fxns->basic.getAvgRssi = Radio_Trx_getAvgRssi;
+    fxns->basic.getMinRssi = Radio_Trx_getMinRssi;
+    fxns->basic.getMaxRssi = Radio_Trx_getMaxRssi;
+    fxns->basic.cancelRx = Radio_Trx_cancelRx;
+    fxns->basic.cancelTx = Radio_Trx_cancelTx;
+    fxns->basic.getNumRxPackets = Radio_Trx_getNumRxPackets;
+    fxns->basic.getNumRxPacketsNok = Radio_Trx_getNumRxPacketsNok;
+    fxns->basic.getNumRxSync = Radio_Trx_getNumRxSync;
+    fxns->basic.getRxPhyIndex = Radio_Trx_getRxPhyIndex;
+    fxns->basic.checkPacketLength = Radio_Trx_checkPacketLength;
+    fxns->basic.getNumSupportedPhys = Radio_Trx_getNumSupportedPhys;
+    fxns->basic.getPhyName = Radio_Trx_getPhyName;
+    fxns->basic.getRadioVersion = Radio_Trx_getRadioVersion;
+    fxns->ext.setPower0p5dBmStep = Radio_Trx_setPower0p5dBmStep;
+    fxns->ext.getPower0p5dBmStep = Radio_Trx_getPower0p5dBmStep;
+    fxns->ext.setActivePa = Radio_Trx_setActivePa;
+    fxns->ext.getActivePa = Radio_Trx_getActivePa;
+    fxns->ext.setPaSelection = Radio_Trx_setPaSelection;
+    fxns->ext.getPaSelection = Radio_Trx_getPaSelection;
 }

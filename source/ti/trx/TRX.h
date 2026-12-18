@@ -90,7 +90,7 @@ typedef struct {
  * @brief Requests types that are recognized by the TRX device
  *
  */
-typedef enum RequestType_e {
+typedef enum TRX_RequestType_e {
     Req_INVALID               = 0,   /*!< Invalid request ID */
     Req_LAST_STATUS           = 1,   /*!< Last status, see ::TRX_Request_LastStatus */
     Req_TRANSPORT_ERROR       = 2,   /*!< Transport error, see ::TRX_Request_TransportError */
@@ -155,7 +155,7 @@ typedef enum TRX_Request_TransportError_Error_e {
 /** Error reporting request */
 typedef struct TRX_Request_TransportError_s {
     TRX_Request_Header               header;           /*!< `[ 0][0:15]` Request header. ::TRX_Request_Header.request must be ::Req_TRANSPORT_ERROR */
-    uint8_t                          tid_ok : 4;
+    uint8_t                          tid_ok      : 4;
     uint8_t                          tid_error   : 4;
     TRX_Request_TransportError_Error error       : 8;
 } TRX_Request_TransportError;
@@ -182,6 +182,7 @@ typedef struct TRX_Request_LastStatus_Param_Version_s {
     uint8_t  build;
     uint32_t hash;
 } TRX_Request_LastStatus_Param_Version;
+
 typedef struct TRX_Request_LastStatus_Param_Mac_Uuid_s {
     uint8_t  macAddress[8]; /*!< 64-bit device-unique IEEE MAC address */
     uint8_t  uuid[8];       /*!< 64-bit device-unique UUID (non-sequential across parts) */
@@ -225,24 +226,19 @@ typedef struct TRX_Request_LastStatus_s {
     uint8_t            req    : 7; /*!< `[ 2][ 0:6]` The originating request */
     uint8_t            res0   : 1; /*!< `[ 2][   7]` Reserved */
     uint8_t            tid    : 4; /*!< `[ 3][ 0:3]` Transaction-id of originating request */
-    uint8_t            status : 4; /*!< `[ 3][ 4:7]` See ::RequestStatus */
+    uint8_t            status : 4; /*!< `[ 3][ 4:7]` See ::TRX_RequestStatus */
     uint8_t            params[];   /*!< `[ 4][ .. ]` Variable length extra-response data, see ::TRX_Request_LastStatus_Params */
 } TRX_Request_LastStatus;
 
 /** Type for the ::TRX_Request_LastStatus.status field */
-typedef enum RequestStatus_e {
+typedef enum TRX_RequestStatus_e {
     TRX_STATUS_SUCCESS           = 0,
     TRX_STATUS_FAILURE           = 2,
     TRX_STATUS_INVALID_PARAM     = 3,
     TRX_STATUS_INVALID_STATE     = 4,
     TRX_STATUS_INVALID_ALIGNMENT = 5,
     TRX_STATUS_NOT_IMPLEMENTED   = 15,
-} RequestStatus;
-
-/** Type for errors raised by TRX modules */
-typedef enum {
-    TRX_ERROR_NONE = 0, /*!< No error, status OK */
-} TRX_Error;
+} TRX_RequestStatus;
 
 /*
  *   _____                                          _            _____ _____
@@ -267,12 +263,17 @@ typedef enum TRX_RadioCommands_e {
     TRX_RadioCommand_ExtReceive  = 8, /*!< Extended Receive operation, see ::TRX_Request_CommandStore and ::TRX_Request_CommandStore_ExtReceive_Params */
 } TRX_RadioCommands;
 
-/** Search strategy for RX command. This parameter only applies to FSK PHYs. The feature is not supported on all other PHYs. */
+/** Search strategy for RX command. This parameter only applies to FSK PHYs. The feature is not supported on all other PHYs.
+ * When used with a PHY having a defined sniff mode timeout, the receiver will search for sync only if the channel is declared
+ * busy at timer expiration, given the search strategy. If no sniff mode timeout is defined, the RX command will terminate
+ * as soon as it has all the information required to evaluate an idle channel, given the search strategy.
+ */
 typedef enum TRX_RxSearchStrategy_e {
     TRX_Rx_SearchStrategy_Sync          = 0, /*!< Detect sync only */
     TRX_Rx_SearchStrategy_Energy_Sync   = 1, /*!< Detect energy and Sync. */
     TRX_Rx_SearchStrategy_Preamble_Sync = 2, /*!< Detect preamble and Sync. @note If an infinite preamble is continuously detected, the RX commands will never terminate and has to be stopped by the host. */
-    TRX_Rx_SearchStrategy_Energy_Preamble_Sync   = 3, /*!< Detect energy, Preamble and Sync. */
+    TRX_Rx_SearchStrategy_Energy_Preamble_Sync    = 3, /*!< Detect energy, Preamble and Sync. Continue listening if both energy detection and preamble detection indicates busy (exit if either is idle). */
+    TRX_Rx_SearchStrategy_Energy_Or_Preamble_Sync = 4, /*!< Detect energy, Preamble and Sync. Continue listening if either energy detection or preamble detection indicates busy. */
 } TRX_RxSearchStrategy;
 
 /** PA selector for Tx/TxTest command */
@@ -299,12 +300,13 @@ typedef union
 {
     struct {
         uint32_t fixgain    : 8;
-        uint32_t magnadj    : 8;
         uint32_t pagain     : 4;
         uint32_t daciref    : 4;
         uint32_t dacitrim   : 3;
         uint32_t filtattn   : 3;
-        uint32_t reserved   : 2; /*!< Reserved */
+        uint32_t boost      : 1;
+        uint32_t reserved   : 1; /*!< Reserved */
+        uint32_t tempCoeff  : 8; /*!< Temperature coefficient for the PA. This is a signed value, with 0x00 being no compensation, 0xFF being -1 and 0x01 being +1. */
     };
     uint32_t rawValue;
 } TRX_TxPowerTableHigh_Value;
@@ -377,8 +379,6 @@ typedef union TRX_TxTestPowerRaw_u {
     } power_raw_low_pa;          /*!< To be used when power == TRX_TxPower_Use_Raw and pa == TRX_TxPa_Low on CC140X family. */
     struct {
         TRX_TxPowerTableHigh_Value value;
-        uint8_t tempCoeff;
-        uint8_t reserved[2];
     } power_raw_high_pa;         /*!< To be used when power == TRX_TxPower_Use_Raw and pa == TRX_TxPa_High on CC140X family. */
 } TRX_TxTestPowerRaw;
 
@@ -464,14 +464,14 @@ typedef struct __attribute__((__packed__)) TRX_Request_CommandStore_Receive_Para
     TRX_Phy  phy1;                          /*!< Optional */
     TRX_Phy  phy2;                          /*!< Optional */
     uint16_t stream_id;                     /*!< Identifier to use in ::TRX_Request_StreamStore sent from TRX on RX*/
-    uint32_t frequency    : 24;             /*!< Frequency in kHz, eg 915 MHz -> 915000.
+    uint32_t frequency                : 24; /*!< Frequency in kHz, eg 915 MHz -> 915000.
                                                 If this value (interpreted as signed) is between -2 MHz to +2 MHz,
                                                 it will be applied as a delta frequency on top of the most recently calibrated frequency (without re-calibration). */
-    uint32_t reserved               : 2;    /*!< Not used */
-    uint32_t discardStatusOnTimeout : 1;    /*!< If the command times out, discards the status. Can be used for Sniff mode/self chaining */
-    uint32_t enable_mdr             : 1;    /*!< Enable automatic PHY switching when a WiSUN MDR header (modulation data rate switch) is received */
-    uint32_t stream_early           : 1;    /*!< Start sending received frames over SPI immediately as soon as fragments are received over the air */
-    uint32_t modem                  : 3;    /*!< See ::TRX_RadioCommand_Modem */
+    uint32_t reserved                  : 2; /*!< Not used */
+    uint32_t discard_status_on_timeout : 1; /*!< If the command times out, discards the status. Can be used for Sniff mode/self chaining */
+    uint32_t enable_mdr                : 1; /*!< Enable automatic PHY switching when a WiSUN MDR header (modulation data rate switch) is received */
+    uint32_t stream_early              : 1; /*!< Start sending received frames over SPI immediately as soon as fragments are received over the air */
+    uint32_t modem                     : 3; /*!< See ::TRX_RadioCommand_Modem */
     uint32_t timeout;                       /*!< timeout, measured in microseconds. Timeouts will yield :: TRX_CommandStatus.TRX_CommandStatus_GracefulStopTimeout */
     uint8_t  search_strategy;               /*!< See ::TRX_RxSearchStrategy. This parameter only applies to FSK PHYs. The feature is not supported on any other PHYs. */
     uint8_t  repeat;                        /*!< Whether to remain in RX after reception of a packet. In such case, the command must be terminated by issuing a stop command. */
@@ -512,17 +512,17 @@ typedef struct __attribute__((__packed__))  TRX_Request_CommandStore_ReceiveTest
     TRX_Phy  phy1;                          /*!< Optional */
     TRX_Phy  phy2;                          /*!< Optional */
     uint16_t stream_id;                     /*!< Identifier to use in ::TRX_Request_StreamStore sent from TRX on RX*/
-    uint32_t frequency              : 24;   /*!< Frequency in kHz, eg 915 MHz -> 915000.
+    uint32_t frequency                : 24; /*!< Frequency in kHz, eg 915 MHz -> 915000.
                                                 If this value (interpreted as signed) is between -2 MHz to +2 MHz,
                                                 it will be applied as a delta frequency on top of the most recently calibrated frequency (without re-calibration). */
-    uint32_t test_nosync            : 1;    /*!< Prevent sync, remain in RX indefinitely */
-    uint32_t test_discard_packets   : 1;    /*!< Discard all received packets, useful for faster packet-error-rate testing */
-    uint32_t discardStatusOnTimeout : 1;    /*!< If the command times out, discards the status. Can be used for Sniff mode/self chaining */
-    uint32_t enable_mdr             : 1;    /*!< Enable automatic PHY switching when a WiSUN MDR header (modulation data rate switch) is received */
-    uint32_t stream_early           : 1;    /*!< Start sending received frames over SPI immediately as soon as fragments are received over the air */
-    uint32_t modem                  : 3;    /*!< See ::TRX_RadioCommand_Modem */
+    uint32_t test_nosync               : 1; /*!< Prevent sync, remain in RX indefinitely */
+    uint32_t test_discard_packets      : 1; /*!< Discard all received packets, useful for faster packet-error-rate testing */
+    uint32_t discard_status_on_timeout : 1; /*!< If the command times out, discards the status. Can be used for Sniff mode/self chaining */
+    uint32_t enable_mdr                : 1; /*!< Enable automatic PHY switching when a WiSUN MDR header (modulation data rate switch) is received */
+    uint32_t stream_early              : 1; /*!< Start sending received frames over SPI immediately as soon as fragments are received over the air */
+    uint32_t modem                     : 3; /*!< See ::TRX_RadioCommand_Modem */
     uint32_t timeout;                       /*!< Sync search timeout, measured in microseconds. Timeouts will yield :: TRX_CommandStatus.TRX_CommandStatus_GracefulStopTimeout */
-    uint8_t  search_strategy;               /*!< 0: sync, 1: energy + sync, 2: preamble + sync, 3: energy + preamble + sync */
+    uint8_t  search_strategy;               /*!< See ::TRX_RxSearchStrategy. This parameter only applies to FSK PHYs. The feature is not supported on any other PHYs. */
     uint8_t  repeat;                        /*!< Whether to remain in RX after reception of a packet. In such case, the command must be terminated by issuing a stop command.*/
 } TRX_Request_CommandStore_ReceiveTest_Params;
 
@@ -542,13 +542,13 @@ typedef struct __attribute__((__packed__)) TRX_Request_CommandStore_CarrierSense
     uint32_t frequency              : 24;   /*!< Frequency in kHz, eg 915 MHz -> 915000.
                                                 If this value (interpreted as signed) is between -2 MHz to +2 MHz,
                                                 it will be applied as a delta frequency on top of the most recently calibrated frequency (without re-calibration). */
-    uint32_t mode                   : 2;    /*!< See ::TRX_CarrierSenseMode */
-    uint32_t exit_condition         : 2;    /*!< See ::TRX_CarrierSenseExitCondition */
-    uint32_t discardStatusOnTimeout : 1;    /*!< If the command times out, discards the status. Can be used for Sniff mode/self chaining */
-    uint32_t modem                  : 3;    /*!< See ::TRX_RadioCommand_Modem */
+    uint32_t mode                      : 2; /*!< See ::TRX_CarrierSenseMode */
+    uint32_t exit_condition            : 2; /*!< See ::TRX_CarrierSenseExitCondition */
+    uint32_t discard_status_on_timeout : 1; /*!< If the command times out, discards the status. Can be used for Sniff mode/self chaining */
+    uint32_t modem                     : 3; /*!< See ::TRX_RadioCommand_Modem */
     uint32_t timeout;                       /*!< CS timeout, measured in microseconds. 0 for no timeout. Timeouts will yield :: TRX_CommandStatus.TRX_CommandStatus_GracefulStopTimeout. Unused if exit_condition is Fast. */
-    int32_t  rssi_override          : 8;    /*!< RSSI threshold value to override PHY config. See ::TRX_CarrierSenseRSSI */
-    int32_t  reserved1              : 24;   /*!< Not used */
+    int32_t  rssi_override             : 8; /*!< RSSI threshold value to override PHY config. See ::TRX_CarrierSenseRSSI */
+    int32_t  reserved1                 : 24; /*!< Not used */
 } TRX_Request_CommandStore_CarrierSense_Params;
 
 /** Parameters for ::TRX_RadioCommand_DualReceive command
@@ -565,12 +565,12 @@ typedef struct __attribute__((__packed__)) TRX_Request_CommandStore_DualReceive_
     uint16_t stream_id;                     /*!< Identifier to use in ::TRX_Request_StreamStore sent from TRX on RX */
     uint32_t frequency0;                    /*!< Frequency in Hz for the primary channel of the dual PHY */
     uint32_t frequency1;                    /*!< Frequency in Hz for the secondary channel of the dual PHY */
-    uint8_t  test_nosync            : 1;    /*!< Prevent sync, remain in RX indefinitely */
-    uint8_t  test_discard_packets   : 1;    /*!< Discard all received packets, useful for faster packet-error-rate testing */
-    uint8_t  discardStatusOnTimeout : 1;    /*!< If the command times out, discards the status. Can be used for Sniff mode/self chaining */
-    uint8_t  enable_mdr             : 1;    /*!< Enable automatic PHY switching when a WiSUN MDR header (modulation data rate switch) is received */
-    uint8_t  stream_early           : 1;    /*!< Start sending received frames over SPI immediately as soon as fragments are received over the air */
-    uint8_t  modem                  : 3;    /*!< See ::TRX_RadioCommand_Modem */
+    uint8_t  test_nosync               : 1; /*!< Prevent sync, remain in RX indefinitely */
+    uint8_t  test_discard_packets      : 1; /*!< Discard all received packets, useful for faster packet-error-rate testing */
+    uint8_t  discard_status_on_timeout : 1; /*!< If the command times out, discards the status. Can be used for Sniff mode/self chaining */
+    uint8_t  enable_mdr                : 1; /*!< Enable automatic PHY switching when a WiSUN MDR header (modulation data rate switch) is received */
+    uint8_t  stream_early              : 1; /*!< Start sending received frames over SPI immediately as soon as fragments are received over the air */
+    uint8_t  modem                     : 3; /*!< See ::TRX_RadioCommand_Modem */
     uint32_t timeout;                       /*!< timeout, measured in microseconds. Timeouts will yield :: TRX_CommandStatus.TRX_CommandStatus_GracefulStopTimeout */
     uint8_t  search_strategy;               /*!< See ::TRX_RxSearchStrategy. This parameter only applies to FSK PHYs. The feature is not supported on any other PHYs. */
     uint8_t  repeat;                        /*!< Whether to remain in RX after reception of a packet. In such case, the command must be terminated by issuing a stop command. */
@@ -585,7 +585,7 @@ typedef struct __attribute__((__packed__)) TRX_Request_CommandStore_ExtTransmit_
     TRX_Phy  phy0;              /*!< Mandatory */
     TRX_Phy  phy1;              /*!< Optional */
     TRX_Phy  phy2;              /*!< Optional */
-    uint8_t stream_id;         /*!< Identifier to use in ::TRX_Request_StreamStore sent from TRX on RX*/
+    uint8_t stream_id;          /*!< Identifier to use in ::TRX_Request_StreamStore sent from TRX on RX*/
     uint32_t frequency;         /*!< Frequency in Hz.
                                       If this value (interpreted as signed) is between -2 MHz to +2 MHz,
                                       it will be applied as a delta frequency on top of the most recently calibrated frequency (without re-calibration). */
@@ -611,12 +611,12 @@ typedef struct __attribute__((__packed__)) TRX_Request_CommandStore_ExtReceive_P
     uint32_t frequency;                     /*!< Frequency in Hz.
                                                 If this value (interpreted as signed) is between -2 MHz to +2 MHz,
                                                 it will be applied as a delta frequency on top of the most recently calibrated frequency (without re-calibration). */
-    uint8_t  test_nosync            : 1;    /*!< Testing parameter. Prevent sync, remain in RX indefinitely */
-    uint8_t  test_discard_packets   : 1;    /*!< Testing parameter. Discard all received packets, useful for faster packet-error-rate testing */
-    uint8_t  discardStatusOnTimeout : 1;    /*!< If the command times out, discards the status. Can be used for Sniff mode/self chaining */
-    uint8_t  enable_mdr             : 1;    /*!< Enable automatic PHY switching when a WiSUN MDR header (modulation data rate switch) is received */
-    uint8_t  stream_early           : 1;    /*!< Start sending received frames over SPI immediately as soon as fragments are received over the air */
-    uint8_t  modem                  : 3;    /*!< See ::TRX_RadioCommand_Modem */
+    uint8_t  test_nosync               : 1; /*!< Testing parameter. Prevent sync, remain in RX indefinitely */
+    uint8_t  test_discard_packets      : 1; /*!< Testing parameter. Discard all received packets, useful for faster packet-error-rate testing */
+    uint8_t  discard_status_on_timeout : 1; /*!< If the command times out, discards the status. Can be used for Sniff mode/self chaining */
+    uint8_t  enable_mdr                : 1; /*!< Enable automatic PHY switching when a WiSUN MDR header (modulation data rate switch) is received */
+    uint8_t  stream_early              : 1; /*!< Start sending received frames over SPI immediately as soon as fragments are received over the air */
+    uint8_t  modem                     : 3; /*!< See ::TRX_RadioCommand_Modem */
     uint32_t timeout;                       /*!< timeout, measured in microseconds. Timeouts will yield :: TRX_CommandStatus.TRX_CommandStatus_GracefulStopTimeout */
     uint8_t  search_strategy;               /*!< See ::TRX_RxSearchStrategy. This parameter only applies to FSK PHYs. The feature is not supported on any other PHYs. */
     uint8_t  repeat;                        /*!< Whether to remain in RX after reception of a packet. In such case, the command must be terminated by issuing a stop command. */
@@ -625,8 +625,8 @@ typedef struct __attribute__((__packed__)) TRX_Request_CommandStore_ExtReceive_P
                                                 Longer length packets will be automatically discarded and the command will return ::TRX_CommandStatus_RxErr.
                                                 Set to 0 to disable length filtering.
                                                 See ::TRX_ExtTxRxLength_UsePHY to leave uninitialized and use PHY's default instead. */
-    int8_t   rssi_threshold;                /*!< Minimum RSSI threshold required to trigger busy command state when using search strategy TRX_Rx_SearchStrategy_Energy_Sync or
-                                                TRX_Rx_SearchStrategy_Energy_Preamble_Sync::. See ::TRX_ExtReceiveRssiThreshold to leave uninitialized and use PHY's default instead */
+    int8_t   rssi_threshold;                /*!< Minimum RSSI threshold required to trigger busy command state when using search strategy TRX_Rx_SearchStrategy_Energy_Sync,
+                                                TRX_Rx_SearchStrategy_Energy_Preamble_Sync or TRX_Rx_SearchStrategy_Energy_Or_Preamble_Sync::. See ::TRX_ExtReceiveRssiThreshold to leave uninitialized and use PHY's default instead */
 } TRX_Request_CommandStore_ExtReceive_Params;
 
 /** Union of available command-specific parameters for ::TRX_Request_CommandStore.params */
@@ -672,10 +672,13 @@ typedef struct TRX_Request_CommandStore_s {
     int16_t  next_status_compare;        /*!< `[ 8][0:15]` What status code to compare against for status-match branch */
     uint8_t  trigger               : 5;  /*!< `[10][ 0:4]` Trigger type for initial scheduling. See ::TRX_Command_TriggerType. Used when first in a chain. */
     uint8_t  conflict_policy       : 2;  /*!< `[10][ 5:6]` How to resolve conflicts, see ::TRX_ConflictPolicy */
-    uint8_t  allow_delay           : 1;  /*!< `[10][   7]` Is a delayed start allowed? */
+    uint8_t  allow_delay           : 1;  /*!< `[10][   7]` Whether a delayed start is allowed.
+                                                           If set, a scheduled start more than 2ms away is scheduled without margins, to save energy.
+                                                           If cleared, a start time that can't be met ends with ::TRX_CommandStatus_Error_StartTooLate. */
     uint8_t  chain_trigger         : 5;  /*!< `[11][ 0:4]` Trigger type for repeat scheduling. See ::TRX_Command_TriggerType. Only relevant when not first in a chain. */
     uint8_t  chain_conflict_policy : 2;  /*!< `[11][ 5:6]` How to resolve conflicts, see ::TRX_ConflictPolicy */
-    uint8_t  chain_allow_delay     : 1;  /*!< `[11][   7]` Is a delayed start allowed? */
+    uint8_t  chain_allow_delay     : 1;  /*!< `[11][   7]` Whether a delayed start of the chained command is allowed. Same as allow_delay.
+                                                           With Command_Trigger_Time_Relative_* triggers each late start also delays the following commands. */
     uint32_t trigger_param;              /*!< `[12][0:31]` Scheduling parameter. Depends on trigger type. See ::TRX_Command_ScheduleParam */
     uint32_t chain_trig_param;           /*!< `[16][0:31]` Chained scheduling parameter. Depends on trigger type. See ::TRX_Command_ScheduleParam */
     TRX_RadioCommand_Params params;      /*!< `[20][ 0:n]` Command-specific parameters */
@@ -764,19 +767,15 @@ typedef struct TRX_Request_CommandStop_s {
 
 /** RF command status */
 typedef enum TRX_CommandStatus_e {
-    TRX_CommandStatus_Idle                     = 0x00, /*!< Command is not yet run. This state is mandatory when submitting. */
-    TRX_CommandStatus_Queued                   = 0x01, /*!< Command is queued, but pending end of previous command */
-    TRX_CommandStatus_Scheduled                = 0x02, /*!< Command is scheduled, pending start time. */
-    TRX_CommandStatus_Active                   = 0x03, /*!< Command is currently running. */
-    TRX_CommandStatus_Suspended                = 0x04, /*!< Command is suspended and will resume once the othe running commands have finished */
-    TRX_CommandStatus_Deferred                 = 0x05, /*!< Command is deferred. */
+    TRX_CommandStatus_Idle                     = 0x00, /*!< Command is not yet run */
+    TRX_CommandStatus_Scheduled                = 0x02, /*!< Command is scheduled, pending start time */
+    TRX_CommandStatus_Active                   = 0x03, /*!< Command is currently running */
     TRX_CommandStatus_Finished                 = 0x10, /*!< Command has finished normally */
-    TRX_CommandStatus_ChannelIdle              = 0x11, /*!< CS command has finished with channel idle */
-    TRX_CommandStatus_ChannelBusy              = 0x12, /*!< CS command has finished with channel busy */
-    TRX_CommandStatus_NoSync                   = 0x14, /*!< Command timed out waiting for a returned packet from peer device */
+    TRX_CommandStatus_ChannelIdle              = 0x11, /*!< CarrierSense command has finished with channel idle */
+    TRX_CommandStatus_ChannelBusy              = 0x12, /*!< CarrierSense command has finished with channel busy */
     TRX_CommandStatus_RxErr                    = 0x15, /*!< Command ended due to errors with the received packet (e.g, CRC errors) */
     TRX_CommandStatus_RejectedStart            = 0x16, /*!< Command was rejected start due to scheduling parameters */
-    TRX_CommandStatus_UnexpectedMdrRx          = 0x17, /*!< Command ended because an MDR packet was received when we have MDR disabled */
+    TRX_CommandStatus_UnexpectedMdrRx          = 0x17, /*!< Command ended because an MDR packet was received when MDR is disabled */
     TRX_CommandStatus_DescheduledApi           = 0x31, /*!< Command was descheduled (by API) before starting running in the radio */
     TRX_CommandStatus_DescheduledScheduling    = 0x32, /*!< Command was descheduled (by Scheduling) before starting running in the radio */
     TRX_CommandStatus_GracefulStopTimeout      = 0x34, /*!< Command ended gracefully because the set timeout expired */
@@ -791,10 +790,9 @@ typedef enum TRX_CommandStatus_e {
     TRX_CommandStatus_Error_TxBufferCorruption = 0x84, /*!< Command ended because of errors in TX buffer structure */
     TRX_CommandStatus_Error_RxBufferCorruption = 0x85, /*!< Command ended because of errors in RX buffer structure */
     TRX_CommandStatus_Error_StartTooLate       = 0x86, /*!< Command ended because start time was in the past */
-    TRX_CommandStatus_Error_TxFifo             = 0x87, /*!< Command ended because of underflow of TX FIFO */
-    TRX_CommandStatus_Error_RxFifo             = 0x88, /*!< Command ended because of unsupported overflow of RX FIFO (no buffer to store packets) */
-    TRX_CommandStatus_Error_Synth              = 0x89, /*!< Command ended because of synth programming error */
-    TRX_CommandStatus_Error_UnknownOp          = 0x8A, /*!< Command ended because radio did not recognize command; probably wrong image */
+    TRX_CommandStatus_Error_RxFifo             = 0x88, /*!< Command ended because there was unread data from a previous instance of the command */
+    TRX_CommandStatus_Error_Synth              = 0x89, /*!< Command ended because of synth programming error or missing clock */
+    TRX_CommandStatus_Error_UnknownOp          = 0x8A, /*!< Command ended because of incompatible RF mode or modem */
     TRX_CommandStatus_Error_AlreadySubmitted   = 0x8B, /*!< Command not submitted because it was already scheduled or running */
 } TRX_CommandStatus;
 
@@ -1116,8 +1114,8 @@ typedef union {
 
 /** WiSUN MDR mapping table. Always applies to phy0. */
 typedef struct {
-    uint32_t   numEntries;
-    TRX_WisunMdrMapping_Entry mappingTable[];
+    uint32_t numEntries;            /*!< Number of entries in the mapping table */
+    uint32_t mappingTable[];        /*!< Mapping table entries, see ::TRX_WisunMdrMapping_Entry */
 } TRX_WisunMdrMappingTable;
 
 /** WiSUN MDR delta-frequencies table. */
@@ -1161,6 +1159,8 @@ typedef enum TRX_Dio0Config_e {
     DIO0_SFD                        = 0x41,  /*!< Set DIO as SFD(Sync Found) event output */
     DIO0_ENERGY_DETECT              = 0x42,  /*!< Set DIO as Energy Detect^^ event output */
     DIO0_PREAMBLE_DETECT            = 0x43,  /*!< Set DIO as Preamble detect^^ event output */
+    DIO0_ENERGY_DETECT_CH1          = 0x44,  /*!< Set DIO as Energy Detect Rx Channel 1^^ event output */
+    DIO0_TRANSPARENT_MODE           = 0x4A,  /*!< Set DIO as transparent mode which outputs demodulated data on pin */
     DIO0_LNA                        = 0x52,  /*!< Set DIO as LNA control signal */
     DIO0_LOW_PA                     = 0x53,  /*!< Set DIO as Low PA control signal */
     DIO0_HIGH_PA                    = 0x54,  /*!< Set DIO as High PA control signal */
@@ -1184,11 +1184,14 @@ typedef enum TRX_Dio2Config_e {
     DIO2_HIGH_PA_AND_LNA            = 0x13,  /*!< Set DIO as High PA and LNA control signal */
     DIO2_HIGH_PA_AND_LOW_PA_AND_LNA = 0x14,  /*!< Set DIO as High PA, Low PA and LNA control signal */
     DIO2_TRX_AWAKE                  = 0x18,  /*!< Set DIO as TRX awake signal, goes high when TRX is awake and low in standby */
+    DIO2_TCXO_EN                    = 0x23,  /*!< Set DIO as TCXO enable signal */
     DIO2_HIGH_Z                     = 0x30,  /*!< Set DIO as high impedance */
     DIO2_INPUT_TRIGGER              = 0x31,  /*!< Set DIO as input trigger */
     DIO2_SFD                        = 0x41,  /*!< Set DIO as SFD(Sync Found) event output */
     DIO2_ENERGY_DETECT              = 0x42,  /*!< Set DIO as Energy Detect^^ event output */
     DIO2_PREAMBLE_DETECT            = 0x43,  /*!< Set DIO as Preamble detect^^ event output */
+    DIO2_ENERGY_DETECT_CH1          = 0x44,  /*!< Set DIO as Energy Detect Rx Channel 1^^ event output */
+    DIO2_TRANSPARENT_MODE           = 0x4A,  /*!< Set DIO as transparent mode which outputs demodulated data on pin */
     DIO2_LNA                        = 0x52,  /*!< Set DIO as LNA control signal */
     DIO2_LOW_PA                     = 0x53,  /*!< Set DIO as Low PA control signal */
     DIO2_HIGH_PA                    = 0x54,  /*!< Set DIO as High PA control signal */
@@ -1212,11 +1215,14 @@ typedef enum TRX_Dio3Config_e {
     DIO3_HIGH_PA_AND_LNA            = 0x13,  /*!< Set DIO as High PA and LNA control signal */
     DIO3_HIGH_PA_AND_LOW_PA_AND_LNA = 0x14,  /*!< Set DIO as High PA, Low PA and LNA control signal */
     DIO3_TRX_AWAKE                  = 0x18,  /*!< Set DIO as TRX awake signal, goes high when TRX is awake and low in standby */
+    DIO3_TCXO_EN                    = 0x23,  /*!< Set DIO as TCXO enable signal */
     DIO3_HIGH_Z                     = 0x30,  /*!< Set DIO as high impedance */
     DIO3_INPUT_TRIGGER              = 0x31,  /*!< Set DIO as input trigger */
     DIO3_SFD                        = 0x41,  /*!< Set DIO as SFD(Sync Found) event output */
     DIO3_ENERGY_DETECT              = 0x42,  /*!< Set DIO as Energy Detect^^ event output */
     DIO3_PREAMBLE_DETECT            = 0x43,  /*!< Set DIO as Preamble detect^^ event output */
+    DIO3_ENERGY_DETECT_CH1          = 0x44,  /*!< Set DIO as Energy Detect Rx Channel 1^^ event output */
+    DIO3_TRANSPARENT_MODE           = 0x4A,  /*!< Set DIO as transparent mode which outputs demodulated data on pin */
     DIO3_LNA                        = 0x52,  /*!< Set DIO as LNA control signal */
     DIO3_LOW_PA                     = 0x53,  /*!< Set DIO as Low PA control signal */
     DIO3_HIGH_PA                    = 0x54,  /*!< Set DIO as High PA control signal */
@@ -1245,6 +1251,8 @@ typedef enum TRX_Dio4Config_e {
     DIO4_SFD                        = 0x41,  /*!< Set DIO as SFD(Sync Found) event output */
     DIO4_ENERGY_DETECT              = 0x42,  /*!< Set DIO as Energy Detect^^ event output */
     DIO4_PREAMBLE_DETECT            = 0x43,  /*!< Set DIO as Preamble detect^^ event output */
+    DIO4_ENERGY_DETECT_CH1          = 0x44,  /*!< Set DIO as Energy Detect Rx Channel 1^^ event output */
+    DIO4_TRANSPARENT_MODE           = 0x4A,  /*!< Set DIO as transparent mode which outputs demodulated data on pin */
     DIO4_LNA                        = 0x52,  /*!< Set DIO as LNA control signal */
     DIO4_LOW_PA                     = 0x53,  /*!< Set DIO as Low PA control signal */
     DIO4_HIGH_PA                    = 0x54,  /*!< Set DIO as High PA control signal */
@@ -1273,6 +1281,8 @@ typedef enum TRX_Dio5Config_e {
     DIO5_SFD                        = 0x41,  /*!< Set DIO as SFD(Sync Found) event output */
     DIO5_ENERGY_DETECT              = 0x42,  /*!< Set DIO as Energy Detect^^ event output */
     DIO5_PREAMBLE_DETECT            = 0x43,  /*!< Set DIO as Preamble detect^^ event output */
+    DIO5_ENERGY_DETECT_CH1          = 0x44,  /*!< Set DIO as Energy Detect Rx Channel 1^^ event output */
+    DIO5_TRANSPARENT_MODE           = 0x4A,  /*!< Set DIO as transparent mode which outputs demodulated data on pin */
     DIO5_LNA                        = 0x52,  /*!< Set DIO as LNA control signal */
     DIO5_LOW_PA                     = 0x53,  /*!< Set DIO as Low PA control signal */
     DIO5_HIGH_PA                    = 0x54,  /*!< Set DIO as High PA control signal */
@@ -1288,11 +1298,14 @@ typedef enum TRX_Dio6Config_e {
     DIO6_HIGH_PA_AND_LNA            = 0x13,  /*!< Set DIO as High PA and LNA control signal */
     DIO6_HIGH_PA_AND_LOW_PA_AND_LNA = 0x14,  /*!< Set DIO as High PA, Low PA and LNA control signal */
     DIO6_TRX_AWAKE                  = 0x18,  /*!< Set DIO as TRX awake signal, goes high when TRX is awake and low in standby */
+    DIO6_TCXO_EN                    = 0x23,  /*!< Set DIO as TCXO enable signal */
     DIO6_HIGH_Z                     = 0x30,  /*!< Set DIO as high impedance */
     DIO6_INPUT_TRIGGER              = 0x31,  /*!< Set DIO as input trigger */
     DIO6_SFD                        = 0x41,  /*!< Set DIO as SFD(Sync Found) event output */
     DIO6_ENERGY_DETECT              = 0x42,  /*!< Set DIO as Energy Detect^^ event output */
     DIO6_PREAMBLE_DETECT            = 0x43,  /*!< Set DIO as Preamble detect^^ event output */
+    DIO6_ENERGY_DETECT_CH1          = 0x44,  /*!< Set DIO as Energy Detect Rx Channel 1^^ event output */
+    DIO6_TRANSPARENT_MODE           = 0x4A,  /*!< Set DIO as transparent mode which outputs demodulated data on pin */
     DIO6_LNA                        = 0x52,  /*!< Set DIO as LNA control signal */
     DIO6_LOW_PA                     = 0x53,  /*!< Set DIO as Low PA control signal */
     DIO6_HIGH_PA                    = 0x54,  /*!< Set DIO as High PA control signal */
@@ -1316,11 +1329,14 @@ typedef enum TRX_Dio7Config_e {
     DIO7_HIGH_PA_AND_LNA            = 0x13,  /*!< Set DIO as High PA and LNA control signal */
     DIO7_HIGH_PA_AND_LOW_PA_AND_LNA = 0x14,  /*!< Set DIO as High PA, Low PA and LNA control signal */
     DIO7_TRX_AWAKE                  = 0x18,  /*!< Set DIO as TRX awake signal, goes high when TRX is awake and low in standby */
+    DIO7_TCXO_EN                    = 0x23,  /*!< Set DIO as TCXO enable signal */
     DIO7_HIGH_Z                     = 0x30,  /*!< Set DIO as high impedance */
     DIO7_INPUT_TRIGGER              = 0x31,  /*!< Set DIO as input trigger */
     DIO7_SFD                        = 0x41,  /*!< Set DIO as SFD(Sync Found) event output */
     DIO7_ENERGY_DETECT              = 0x42,  /*!< Set DIO as Energy Detect^^ event output */
     DIO7_PREAMBLE_DETECT            = 0x43,  /*!< Set DIO as Preamble detect^^ event output */
+    DIO7_ENERGY_DETECT_CH1          = 0x44,  /*!< Set DIO as Energy Detect Rx Channel 1^^ event output */
+    DIO7_TRANSPARENT_MODE           = 0x4A,  /*!< Set DIO as transparent mode which outputs demodulated data on pin */
     DIO7_LNA                        = 0x52,  /*!< Set DIO as LNA control signal */
     DIO7_LOW_PA                     = 0x53,  /*!< Set DIO as Low PA control signal */
     DIO7_HIGH_PA                    = 0x54,  /*!< Set DIO as High PA control signal */
@@ -1347,9 +1363,16 @@ typedef enum TRX_PowerPolicy_e {
     TRX_PowerPolicy_StandbyAllow      = 1, /* TRX will automatically enter standby mode when possible */
 } TRX_PowerPolicy;
 
+typedef enum TRX_FlashPolicy_e {
+    TRX_FlashPolicy_DisableInIdle     = 0, /* Flash is disabled when TRX is idle; gives lower current consumption */
+    TRX_FlashPolicy_KeepEnabledInIdle = 1, /* Flash remains enabled when TRX is idle (not in standby); gives the shortest turnaround times */
+} TRX_FlashPolicy;
+
 typedef struct __attribute__((__packed__)) TRX_PowerMode_s {
     uint16_t        dwellTimeUs; /*!< Dwell time in microseconds before entering standby after CS deassert */
-    TRX_PowerPolicy powerPolicy; /*!< Power policy for automatic transition to standby mode */
+    TRX_PowerPolicy powerPolicy : 1; /*!< Power policy for automatic transition to standby mode */
+    TRX_FlashPolicy flashPolicy : 1; /*!< Flash policy for idle mode */
+    uint8_t         reserved    : 6; /*!< Reserved */
 } TRX_PowerMode;
 
 /** Options for supported RF modes */
@@ -1369,12 +1392,34 @@ typedef enum TRX_ClockConfig_e {
     TRX_ClockConfig_TCXO     = 2, /*!< Use external TCXO as clock source */
 } TRX_ClockConfig;
 
+typedef enum TRX_VoltageConfig_e {
+    TRX_VoltageConfig_GLDO   = 0, /*!< Use GLDO as voltage source */
+    TRX_VoltageConfig_DCDC   = 1, /*!< Use DCDC as voltage source */
+} TRX_VoltageConfig;
+
+typedef enum TRX_TcxoType_e {
+    TRX_TcxoType_ClippedSine = 0, /*!< TCXO type is clipped sine */
+    TRX_TcxoType_CMOS        = 1, /*!< TCXO type is CMOS */
+} TRX_TcxoType;
+
+typedef struct __attribute__((__packed__)) TRX_ClockSettings_s {
+    uint16_t q1Cap: 6;            /* Q1 capacitor setting */
+    uint16_t q2Cap: 6;            /* Q2 capacitor setting */
+    uint16_t xtalIref : 4;        /* Crystal reference current setting (0-8) */
+    uint16_t tcxoType: 1;         /* TCXO type setting, see ::TRX_TcxoType */
+    uint16_t tcxoWaitDelay: 12;   /* TCXO wait delay setting in units of 16 us */
+    uint16_t reserved: 3;         /* Reserved for future use */
+} TRX_ClockSettings;
+
 /** Setup contents */
 typedef struct __attribute__((__packed__)) TRX_DeviceConfigData_s {
-    TRX_DioConfig   dioConfig;      /*!< Initial DIO setup */
-    TRX_ClockConfig clockConfig;    /*!< Clock source setup */
-    TRX_PowerMode   powerMode;      /*!< Initial power mode setup */
-    TRX_RfMode      rfMode;         /*!< Initial RF mode */
+    TRX_DioConfig       dioConfig;          /*!< Initial DIO setup */
+    TRX_ClockConfig     clockConfig :2;     /*!< Clock source setup */
+    TRX_VoltageConfig   voltageConfig :1;   /*!< Voltage source setup */
+    uint8_t             reserved :5;        /*!< Reserved */
+    TRX_PowerMode       powerMode;          /*!< Initial power mode setup */
+    TRX_RfMode          rfMode;             /*!< Initial RF mode */
+    TRX_ClockSettings   clockSettings;      /*!< Initial clock settings */
 } TRX_DeviceConfigData;
 
 /** Store a device config */
@@ -1548,8 +1593,8 @@ typedef struct TRX_Request_UtilShutdown_s {
 
 typedef struct TRX_Request_NvAllocate_s {
     TRX_Request_Header header; /*!< `[ 0][0:15]` Request header. ::TRX_Request_Header.request must be ::Req_NV_ALLOCATE */
-    uint16_t record_id;
-    uint16_t length;
+    uint16_t record_id;        /*!< Record ID to allocate */
+    uint16_t length;           /*!< Length of the record to allocate; maximum 4095 bytes */
 } TRX_Request_NvAllocate;
 
 #define TRX_Request_NvAllocate_maxAllocation (0)

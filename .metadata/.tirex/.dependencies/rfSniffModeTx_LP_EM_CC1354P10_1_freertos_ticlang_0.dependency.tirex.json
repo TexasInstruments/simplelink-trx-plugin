@@ -1,0 +1,21 @@
+[
+    {
+        "files": [
+            "+../../rfSniffModeTx.c -> rfSniffModeTx.c",
+            "+../../README.md -> README.md",
+            "+../../rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun.c -> rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun.c",
+            "+../../rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun.h -> rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun.h",
+            "+../../rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_hash.h -> rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_hash.h",
+            "+../../rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk.c -> rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk.c",
+            "+../../rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk.h -> rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk.h",
+            "+../../rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk_hash.h -> rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk_hash.h",
+            "+../../../../../../../source/ti/trx/host/hal/platform.h -> source/ti/trx/host/hal/platform.h",
+            "+../../../../../../../source/ti/trx/host/hal/platform_spi.c -> source/ti/trx/host/hal/platform_spi.c",
+            "+../../../../../../../source/ti/trx/host/hal/platform_util.c -> source/ti/trx/host/hal/platform_util.c",
+            "+../rfSniffModeTx.syscfg -> rfSniffModeTx.syscfg",
+            "+../main_freertos.c -> main_freertos.c",
+            "+../../overview.rov.json -> overview.rov.json",
+            "+cc13x4_cc26x4_freertos.cmd -> cc13x4_cc26x4_freertos.cmd"
+        ]
+    }
+]

@@ -11,6 +11,8 @@ Example Summary
 ---------------
 Some of the most common TRX Host RF Driver commands have been exposed over an AT Command Interface such that it can be exercised by Host SW (running on an PC, MPU or MCU) or by a human using a serial terminal emulator. This example allows the user to exercise both the built-in and external TRX radios simultaneously.
 
+To port the example to a host without a built-in radio, remove all references to the files in the radio/builtin folder and add -DNO_BUILTIN_RADIO to the compiler flags.
+
 Peripherals Exercised
 ---------------------
 * `CONFIG_UART_0` - Used to access the AT interface from a host serial session
@@ -22,7 +24,7 @@ Peripherals Exercised
 
 Resources & Jumper Settings
 ---------------------------
-> If you're using an IDE (such as CCS or IAR), please refer to Board.html in your project directory for resources used and board-specific jumper settings. Otherwise, you can find Board.html in the directory &lt;SDK_INSTALL_DIR&gt;/source/ti/boards/&lt;BOARD&gt;.
+> If you are using an IDE (such as CCS or IAR), please refer to Board.html in your project directory for resources used and board-specific jumper settings. Otherwise, you can find Board.html in the directory &lt;SDK_INSTALL_DIR&gt;/source/ti/boards/&lt;BOARD&gt;.
 
 Board Specific Settings
 -----------------------
@@ -31,6 +33,66 @@ The TRX Host RF Driver uses a HAL layer called the "platform". All IO, SPI, and 
 Note: If you are using the BP-CC140xP-8-FE as the evaluation board for the CC140x device, the frequency range to use in the examples must be 862-870 MHz.
 If you are using the BP-CC140xP-9-FE as the evaluation board for the CC140x device, the frequency range to use in the examples must be 902-928 MHz.
 These limitations are due to the presence of a SAW filter which limit the frequency range on RX.
+
+Supported TRX Devices and Boards
+--------------------------------
+The example is built for the host LaunchPad. The build cannot detect which TRX device or
+BoosterPack is attached, so check that your combination is supported before running it.
+
+The example offers PHYs that not every TRX device supports. Select only PHYs that your device
+supports. `ATPPN2?` lists the PHYs.
+
+| PHY                                 | Settings file                       | CC1407P | CC1404P | CC1402P |
+|-------------------------------------|-------------------------------------|---------|---------|---------|
+| PHY 0, 1: Wi-SUN FSK modes 2b, 4b   | `rcl_settings_wisun`                | Yes     | Yes     | Yes     |
+| PHY 2 - 12: Wi-SUN OFDM             | `rcl_settings_wisun`                | Yes     | -       | -       |
+| PHY 13: 2-GFSK 50 kbps              | `rcl_settings_2gfsk50kbps`          | Yes     | Yes     | Yes     |
+| PHY 14: 2-GFSK 38.4 kbps            | `rcl_settings_2gfsk38p4kbps`        | Yes     | Yes     | Yes     |
+| PHY 15: 2-GFSK 9.6 kbps             | `rcl_settings_2gfsk9p6kbps`         | Yes     | Yes     | -       |
+| PHY 16: General purpose GFSK        | `rcl_settings_general_purpose_gfsk` | Yes     | Yes     | Yes     |
+| PHY 17: 2-GFSK 50 kbps low power    | `rcl_settings_2gfsk50kbps_lp`       | Yes     | Yes     | Yes     |
+| PHY 18: SUN O-QPSK                  | `rcl_settings_sunoqpsk`             | Yes     | Yes     | -       |
+| PHY 19 - 21: OFDM long range        | `rcl_settings_ofdmlr_*`             | Yes     | -       | -       |
+| PHY 22: Extended long range 20 ksps | `rcl_settings_xlr_20ksps`           | Yes     | Yes     | Yes     |
+| WiSUN MDR test modes                | `rcl_settings_wisun`                | Yes     | -       | -       |
+
+The project contains RF settings for two BoosterPacks:
+
+| Folder                      | Exported for                | Built by default         |
+|-----------------------------|-----------------------------|--------------------------|
+| `rfconfig/BP_CC140XP_X_FE`  | CC1407P on BP-CC140XP-X-FE  | Yes                      |
+| `rfconfig/BP_CC140XP_89_DF` | CC1404P on BP-CC140XP-89-DF | No (excluded from build) |
+
+BP-CC140XP-89-DF does not support CC1407P. For any other device and board combination, export the
+same PHY for your device and board with SmartRF Studio 8 and replace the files.
+
+Settings includes for each BoosterPack:
+
+| BP_CC140XP_X_FE (default)   | BP_CC140XP_89_DF              |
+|-----------------------------|-------------------------------|
+| `rcl_settings_wisun_hash.h` | `rcl_settings_sun_fsk_hash.h` |
+| `rcl_settings_<phy>_hash.h` | `rcl_settings_<phy>_hash.h`   |
+
+To run the example on BP-CC140XP-89-DF:
+
+1. Change the settings includes in `radio/trx/PhySettings_trx.h` to the BP_CC140XP_89_DF files (see the table above).
+   Remove the OFDM-LR includes (`rcl_settings_ofdmlr_*_hash.h`). They have no BP_CC140XP_89_DF version.
+
+   This change is shown in `radio/trx/PhySettings_trx.h` and may be enabled by defining `USE_BP_CC140XP_89_DF` 
+   or editing the file
+2. Add the defines `RADIO_NO_HIGH_PA` and `RADIO_NO_OFDM` to the build to ensure the build does not assume 
+   these to be present. This will also change the default PA from high to low. If `radio/trx/PhySettings_trx.h` 
+   is edited as described above, these defines will be present where needed.
+3. Exclude the `rfconfig/BP_CC140XP_X_FE/*.c` files from the build and add the
+   `rfconfig/BP_CC140XP_89_DF/*.c` files. Both folders define the same symbols, so only one
+   folder can be built. In CCS, right-click the file and select "Exclude from Build". With the
+   makefile, edit the `OBJECTS` list and the matching build rule.
+4. The DIO setup in `TRX_DeviceConfigData` (`DIO2_HIGH_PA`, `DIO3_LOW_PA_AND_LNA`) matches the
+   BP-CC140XP-X-FE front end. Check it against the BP-CC140XP-89-DF documentation.
+5. In `radio/trx/PhySettings_trx.c`, remove the PHY entries that the device does not support (see
+   the table above). If `RADIO_NO_OFDM` is defined, this will already be done for CC1404. Removed PHYs should  
+   be replaced by zeros, or the PHY indices must be updated. The MDR test modes need OFDM and do not work on 
+   CC1404P or CC1402P.
 
 Example Usage
 -------------
@@ -102,13 +164,31 @@ The supported parameters are:
     |            |     |                          |                                  |                            | -          ATPFR2=<Freq> <Freq2> |
     |            |     |                          |                                  |                            | -          ATPFR2=<Chan> <Chan2> |
     |------------|-----|--------------------------|----------------------------------|----------------------------|----------------------------------|
-    |     PW     | R/W | '1' (built-in) - Default | Read/Write tx power in dBm       | Power in decimal between   | - Built-in radio: ATPPW?         |
-    |            |     | '2' (TRX)                |                                  | -10 to 14 dBm (20 dBm on   | - TRX radio:      ATPPW2?        |
-    |     pw     |     |                          |                                  | 1352P). Note ccfg changes  | - Built-in radio: ATPPW=<pwr>    |
+    |     PW     | R/W | '1' (built-in) - Default | Read/Write tx power in dBm       | Power in decimal in the    | - Built-in radio: ATPPW?         |
+    |            |     | '2' (TRX)                |                                  | range supported by the     | - TRX radio:      ATPPW2?        |
+    |     pw     |     |                          |                                  | radio. Note ccfg changes   | - Built-in radio: ATPPW=<pwr>    |
     |            |     |                          |                                  | are required for 14 dBm    | - TRX radio:      ATPPW2=<pwr>   |
     |            |     |                          |                                  | output power; this applies |                                  |
     |            |     |                          |                                  | to CC13x2P running the     |                                  |
     |            |     |                          |                                  | default PA                 |                                  |
+    |------------|-----|--------------------------|----------------------------------|----------------------------|----------------------------------|
+    |     PH     | R/W | '1' (built-in) - Default | Read/Write tx power in dBm with  | Power in float in the      | - Built-in radio: ATPPH?         |
+    |            |     | '2' (TRX)                | higher resolution                | range supported by the     | - TRX radio:      ATPPH2?        |
+    |     ph     |     |                          |                                  | radio. Note ccfg changes   | - Built-in radio: ATPPH=<pwr>    |
+    |            |     |                          |                                  | are required for 14 dBm    | - TRX radio:      ATPPH2=<pwr>   |
+    |            |     |                          |                                  | output power; this applies |                                  |
+    |            |     |                          |                                  | to CC13x2P running the     |                                  |
+    |            |     |                          |                                  | default PA                 |                                  |
+    |------------|-----|--------------------------|----------------------------------|----------------------------|----------------------------------|
+    |     PA     | R/W | '1' (built-in) - Default | Read/Write active PA             | Active PA                  | - Built-in radio: Not supported  |
+    |     pa     |     | '2' (TRX)                | (default is 1 if high PA is      | 0: Automatic (low PA if    | - TRX radio:      ATPPA2?        |
+    |            |     |                          | supported, otherwise 0)          |    allowed)                | - TRX radio:      ATPPA2=<pa>    |
+    |            |     |                          |                                  | 1: High PA                 |                                  |
+    |------------|-----|--------------------------|----------------------------------|----------------------------|----------------------------------|
+    |     PS     | R/W | '1' (built-in) - Default | Read/Write PA selection (which   | PA table selection         | - Built-in radio: Not supported  |
+    |     ps     |     | '2' (TRX)                | PA table does setting apply to - | 0: Low PA (no OFDM)        | - TRX radio:      ATPPS2?        |
+    |            |     |                          | default is 1 if high PA is       | 1: High PA (peak level)    | - TRX radio:      ATPPS2=<sel>   |
+    |            |     |                          | supported, otherwise 0)          | 2: High PA (OFDM)          |                                  |
     |------------|-----|--------------------------|----------------------------------|----------------------------|----------------------------------|
     |     CR     |  R  | '1' (built-in) - Default | Read Current RSSI when the radio | None                       | - Built-in radio: ATPCR?         |
     |     cr     |     | '2' (TRX)                | is in cont. RX (Test Mode 3)     |                            | - TRX radio:      ATPCR2?        |
@@ -147,7 +227,7 @@ The supported parameters are:
     |     lr     |     | '2' (TRX)                | PER RX                           |                            | - TRX radio:      ATPLR2?        |
     |------------|-----|--------------------------|----------------------------------|----------------------------|----------------------------------|
     |     AE     | R/W |                          | Read/Write AT command echo       | 0: Disable AT command echo | - Read echo param: ATPAE?        |
-    |     ae     |     |                          | ( echo is enabled by default)    | 1: Enable AT command echo  | - Write echo param: ATPAE=<int>  |
+    |     ae     |     |                          | (echo is enabled by default)     | 1: Enable AT command echo  | - Write echo param: ATPAE=<int>  |
     |------------|-----|--------------------------|----------------------------------|----------------------------|----------------------------------|
     |     RV     | R   | '1' (built-in) - Default | Read radio version               | None                       | - Built-in radio: Not supported  |
     |     rv     |     | '2' (TRX)                |                                  |                            | - TRX radio:      ATPRV2?        |
@@ -298,9 +378,9 @@ Where x is the number of packets received with CRC OK, and y is the average RSSI
 
 #### WiSUN MDR TX:
 
-NOTE: MDR feature is available only on CC1407 tranceiver
+NOTE: MDR feature is available only on CC1407 transceiver
 
-This is enabled by setting test mode to 6, it will run for the number of packets configure in the `PP` Parameter. There are prequisites required to run this mode.
+This is enabled by setting test mode to 6, it will run for the number of packets configure in the `PP` Parameter. There are prerequisites required to run this mode.
 
 The device must be MDR Enabled:
 
@@ -352,9 +432,9 @@ Other related parameters to this test is:
 
 #### WiSUN MDR Rx:
 
-NOTE: MDR feature is available only on CC1407 tranceiver
+NOTE: MDR feature is available only on CC1407 transceiver
 
-This is enabled by setting test mode to 7. It will run until test mode is set back to 0 (exit). There are prequisites required to run this mode.
+This is enabled by setting test mode to 7. It will run until test mode is set back to 0 (exit). There are prerequisites required to run this mode.
 
 The device must be MDR Enabled:
 
@@ -401,9 +481,9 @@ Where x is the number of packets received with CRC OK, and y is the average RSSI
 
 #### WiSUN MDR CS+TX:
 
-NOTE: MDR feature is available only on CC1407 tranceiver
+NOTE: MDR feature is available only on CC1407 transceiver
 
-This is enabled by setting test mode to 8, it will run for the number of packets configure in the `PP` Parameter. There are prequisites required to run this mode.
+This is enabled by setting test mode to 8, it will run for the number of packets configure in the `PP` Parameter. There are prerequisites required to run this mode.
 
 To change from the project default CS Settings, look in the PhySettings_trx_mdr.c file and look in the PhySettings_Trx_supportedMdrRegions array.
 Both FSK and OFDM have configurable phy settings in this file that can be configured at build time.
@@ -460,39 +540,49 @@ The steps below use `<name>` for the RF config (e.g. `myphy`) and `<NAME>` for i
 
 #### 1. Add the new rcl_settings file (Case B only)
 
-Generate the `rcl_settings_<name>.c` and `rcl_settings_<name>.h` using SmartRF Studio 8 and import the files into the CCS project and place 
-both into `source/ti/trx/rfconfig/BP_EM_CC1407P_SE/`. The header declares `extern const uint32_t
-LRF_mainRegConfig_<name>[];` and any `TRX_PHY_FEATURE_*_<NAME>` option-mask macros for the PHY.
+Generate the `rcl_settings_<name>.c` and `rcl_settings_<name>.h` using SmartRF Studio 8 and import the files into the 
+CCS project and place both into `rfconfig/BP_CC140XP_X_FE/`. The header declares 
+`extern const uint32_t LRF_mainRegConfig_<name>[];`, a `TRX_RF_MODE_<NAME>` macro, and any `TRX_PHY_FEATURE_*_<NAME>` 
+option-mask macros for the PHY.
+
+Run 
+```
+python3 $SIMPLELINK_TRX_PLUGIN_INSTALL_DIR/tools/trx/add_rcl_settings_hash.py rfconfig/BP_CC140XP_X_FE/
+```
+to generate a hash of the settings in the file `rcl_settings_<name>.h`. See 
+`<PLUGIN_INSTALL_DIR>/tools/trx/README_add_rcl_settings_hash.md for more information.
 
 #### 2. In PhySettings_trx.c
 
-1. `#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_<name>.h"` (Case B only).
-2. Define `#define PTR_<NAME>_RF_CONFIG ((uint8_t *)LRF_mainRegConfig_<name>)` (Case B only).
+1. `#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_<name>_hash.h"` (Case B only).
+2. Define `#define RF_CONFIG_<NAME>_ID <id>` where `<id>` is an unused ID in the range 2-14; if no unused ID is 
+   available, it is recommended to share the ID with a PHY not likely to be used in the same test session (Case B only).
 3. Add a `PhySettings_Trx_RfSetting` struct to the `PhySettings_Trx_supportedPhys` array - uncomment the EXAMPLE
-   STRUCT at the end of the array or copy an existing entry. Set `.rfConfig` to the `PTR_*_RF_CONFIG` macro,
-   `.modem` to the PHY's modem, `.optionMask` to the `TRX_PHY_FEATURE_*` bits from the rcl_settings header (or `0`),
-   the `.header` union fields for that modem, and a descriptive `.PhySettings_phyName`.
-4. Set `.PhySettings_phyIndex` to a unique index that matches the entry's position in the array.
+   STRUCT at the end of the array or copy an existing entry. Set fields as follows:
+    * `.modem` to the PHY's modem
+    * `.packetType` field to the packet type used by the PHY. If no packet type matches, a new type must be added.
+    * `.header` union fields for that modem
+    * `.optionMask` to the `TRX_PHY_FEATURE_*` bits from the rcl_settings header (or `0`)
+    *  a descriptive `.phyName`
+    * `.rfConfig.pointer` to `((uint8_t *)LRF_mainRegConfig_<name>)`,
+    * `.rConfig.hash` to  `LRF_mainRegConfig_<name>_HASH` from the generated `*_hash.h` (or another unique 32-bit 
+      identifier for the PHY - must be updated if changes are made to the PHY)
+    * `.rfConfig.rfMode` to `TRX_RF_MODE_<NAME>`
+    * `.rfConfig.rfConfigId` to `RF_CONFIG_<NAME>_ID`
+4. Set `.phyIndex` to a unique index that matches the entry's position in the array.
 
 #### 3. In PhySettings_trx.h
 
 1. Add the new PHY index to the `PhySettings_Trx_phyIndex` enum, before `Num_Phy_Settings` (which must stay last -
    it is the PHY count).
-2. If the PHY belongs to a special group (Gen FSK, XLR, OFDM-LR), extend the matching
-   `PHY_SETTINGS_*_PHY_INDEX_START/END` range so it stays contiguous and covers the new index.
+2. If a new packet type was added in step 3 above, add it to the `PhySettings_packetType` enum.
 
-#### 4. Special RF mode or payload header (only if needed)
-
-A SUN FSK/OFDM/OQPSK PHY that reuses `TRX_RfMode_SUN` needs no further change. If the PHY needs a different RF
-mode (e.g. Prop FSK, XLR, narrow-band peak AGC) or a non-SUN over-the-air header, update `radio_trx.c`:
-
-- `Radio_Trx_setupPhy()` selects the RF mode from the PHY index / range macros.
-- `composePayload()` selects the payload-header format from the modem type and range macros. An unhandled modem
-  returns `-1`.
+#### 4. Special payload header (only if needed)
 
 Callbacks (`txCallback`, `rxCallback`, `rxTestCallback`, `mdr*Callback`) are PHY-agnostic - they respond to TRX
 events, not to the PHY index - so adding a PHY does not require a new callback. Only modify a callback if a new modem
-type changes how received payloads or headers must be parsed.
+type changes how received payloads or headers must be parsed. If a new packet type was added, add the necessary 
+handling.
 
 NOTE: OFDM PHYs are only available on the CC1407 transceiver.
 

@@ -44,10 +44,36 @@ set (trxhost_defs_log
     ti_log_Log_ENABLE_LogModule_TRX_HOST_CORE_RF=1
 )
 
+# Strip build machine paths from debug info so the shipped libraries reference
+# sources relative to the SDK root, e.g. "source/ti/trx/host/trx_host.c" with an
+# empty comp dir.
+#
+# The packaged SDK renames host to host after the libraries are built, so
+# the conan build sets TRXHOST_DEBUG_SOURCE_DIR to point the debug info at the
+# shipped location. More specific maps come last so they win for both
+# compilers (GCC applies the last matching map; clang the longest match).
+if(DEFINED ENV{TRXHOST_DEBUG_SOURCE_DIR})
+    set(trxhost_debug_source_dir "$ENV{TRXHOST_DEBUG_SOURCE_DIR}")
+else()
+    file(RELATIVE_PATH trxhost_debug_source_dir "${CMAKE_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+get_filename_component(trxhost_toolchain_root "${CMAKE_C_COMPILER}" DIRECTORY)
+get_filename_component(trxhost_toolchain_root "${trxhost_toolchain_root}" DIRECTORY)
+set(trxhost_prefix_map_opts
+    "-ffile-prefix-map=${trxhost_toolchain_root}=${TI_TOOLCHAIN_NAME}"
+    "-ffile-prefix-map=${CORESDK_CC13XX_CC26XX_INSTALL_DIR}=coresdk_cc13xx_cc26xx"
+    "-ffile-prefix-map=${CMAKE_SOURCE_DIR}/="
+    "-ffile-prefix-map=${CMAKE_BINARY_DIR}="
+    "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=${trxhost_debug_source_dir}/"
+)
+
 set(trxhost_common_ticlang_opts
     "-fno-strict-aliasing"
+    ${trxhost_prefix_map_opts}
 )
-set(trxhost_common_gcc_opts)
+set(trxhost_common_gcc_opts
+    ${trxhost_prefix_map_opts}
+)
 set(trxhost_common_iar_opts)
 
 

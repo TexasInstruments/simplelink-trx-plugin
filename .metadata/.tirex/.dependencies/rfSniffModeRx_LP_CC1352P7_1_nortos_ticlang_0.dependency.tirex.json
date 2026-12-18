@@ -1,0 +1,20 @@
+[
+    {
+        "files": [
+            "+../rfSniffModeRx.c -> rfSniffModeRx.c",
+            "+../README.md -> README.md",
+            "+../rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun.c -> rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun.c",
+            "+../rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun.h -> rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun.h",
+            "+../rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_hash.h -> rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_hash.h",
+            "+../rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk.c -> rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk.c",
+            "+../rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk.h -> rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk.h",
+            "+../rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk_hash.h -> rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk_hash.h",
+            "+../../../../../../source/ti/trx/host/hal/platform.h -> source/ti/trx/host/hal/platform.h",
+            "+../../../../../../source/ti/trx/host/hal/platform_spi.c -> source/ti/trx/host/hal/platform_spi.c",
+            "+../../../../../../source/ti/trx/host/hal/platform_util.c -> source/ti/trx/host/hal/platform_util.c",
+            "+../rfSniffModeRx.syscfg -> rfSniffModeRx.syscfg",
+            "+../main_nortos.c -> main_nortos.c",
+            "+../nortos/ticlang/cc13x2x7_cc26x2x7_nortos.cmd -> cc13x2x7_cc26x2x7_nortos.cmd"
+        ]
+    }
+]

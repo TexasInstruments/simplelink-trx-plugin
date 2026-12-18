@@ -37,11 +37,11 @@
 
 #include <stdint.h>
 
-// DeltaTable for SG2, ChannelPlanID 64
-extern const uint32_t wisun_delta_table_SG2_from_ChannelPlanID64[];
+// DeltaTable for SG2, ChannelPlanID 98
+extern const uint32_t wisun_delta_table_SG2_from_ChannelPlanID98[];
 
-// DeltaTable for SG2, ChannelPlanID 65
-extern const uint32_t wisun_delta_table_SG2_from_ChannelPlanID65[];
+// DeltaTable for SG2, ChannelPlanID 99
+extern const uint32_t wisun_delta_table_SG2_from_ChannelPlanID99[];
 
 /*****************************************
  * HOST FUNCTIONS

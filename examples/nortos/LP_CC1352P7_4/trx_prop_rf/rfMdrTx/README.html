@@ -45,13 +45,15 @@ next to it's name.</p>
 
 <h2>Example Summary</h2>
 
-<p>NOTE: MDR examples are applicable only when using CC1407 tranceiver.</p>
+<p>Note: The provided MDR examples are applicable only when using CC1407 tranceiver.
+But with modifications to the example to use FSK phys as both base and new phy, it is 
+possible to implement MDR functionality for CC1404, CC1402 devices. </p>
 
 <p>The WiSUN Modulation and Data Rate (MDR) negotiation transmit example shows a
 simplified implementation of a transmitting MDR packets with user selectable
-PHYs, channels, and payload lengths by chaining two TX commands. When
-CONFIG_GPIO_BTN1 is pressed, the example will send the user selected number
-of packets and for every packet transmitted, CONFIG_PIN_GLED is toggled.</p>
+PHYs, channels, and payload lengths by chaining two TX commands. The example
+transmits one MDR packet every 500 ms (PACKET_INTERVAL) and toggles
+CONFIG_PIN_GLED for every packet transmitted.</p>
 
 <h2>Peripherals Exercised</h2>
 
@@ -61,7 +63,7 @@ of packets and for every packet transmitted, CONFIG_PIN_GLED is toggled.</p>
 <li><code>TRX_HOST_SPI_INT</code> - IO from TRX to Host indicating SPI message from TRX --> Host. Controlled by the TRX Host RF Driver's hardware abstraction (HAL) layer</li>
 <li><code>TRX_HOST_SPI_CS</code> - SPI Chip Select IO. Controlled by the TRX Host RF Driver's hardware abstraction (HAL) layer</li>
 <li><code>TRX_RESET</code> - IO used to reset the TRX from the Host. Controlled by the TRX Host RF Driver's hardware abstraction (HAL) layer</li>
-<li><code>CONFIG_GPIO_BTN1</code> - Button to start sending packets</li>
+<li><code>CONFIG_GPIO_GLED</code> - LED toggled for every transmitted MDR packet</li>
 </ul>
 
 <h2>Resources &amp; Jumper Settings</h2>
@@ -80,11 +82,94 @@ of packets and for every packet transmitted, CONFIG_PIN_GLED is toggled.</p>
 If you are using the BP-CC140xP-9-FE as the evaluation board for the CC140x device, the frequency range to use in the examples must be 902-928 MHz.
 These limitations are due to the presence of a SAW filter which limit the frequency range on RX.</p>
 
+<h2>Supported TRX Devices and Boards</h2>
+
+<p>The example is built for the host LaunchPad. The build cannot detect which TRX device or
+BoosterPack is attached, so check that your combination is supported before running it.</p>
+
+<table>
+<thead>
+<tr>
+  <th>TRX device</th>
+  <th>Supported</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>CC1407P</td>
+  <td>Yes</td>
+</tr>
+<tr>
+  <td>CC1404P</td>
+  <td>No (see note in example summary)</td>
+</tr>
+<tr>
+  <td>CC1402P</td>
+  <td>No (see note in example summary)</td>
+</tr>
+</tbody>
+</table>
+
+<p>PHY used: SUN FSK and SUN OFDM, Wi-SUN (<code>rcl_settings_wisun</code> for Japan by default, see
+<a href="#changing-the-region">Changing the Region</a>). The example sends the MDR packet with
+an OFDM PHY, so it needs CC1407P on BP-CC140XP-X-FE (<code>rfconfig/BP_CC140XP_X_FE</code>, built by default).</p>
+
+<p>The project also contains <code>rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk</code>, which is excluded from
+the build. It has the SUN FSK modes only, with no OFDM, and cannot be used with this example as
+delivered.</p>
+
+<h2>Changing the Region</h2>
+
+<p>The example is set up for Japan. To use another Wi-SUN region, set <code>WISUN_REGION</code> at the top of the
+example source file to one of:</p>
+
+<table>
+<thead>
+<tr>
+  <th><code>WISUN_REGION</code></th>
+  <th>Region</th>
+  <th>RF settings</th>
+  <th>Delta tables</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>WISUN_REGION_JP</code> (default)</td>
+  <td>Japan</td>
+  <td><code>rcl_settings_wisun</code></td>
+  <td><code>wisun_delta_tables_JP</code></td>
+</tr>
+<tr>
+  <td><code>WISUN_REGION_EU1</code></td>
+  <td>Europe 1</td>
+  <td><code>rcl_settings_wisun_eu</code></td>
+  <td><code>wisun_delta_tables_EU1</code></td>
+</tr>
+<tr>
+  <td><code>WISUN_REGION_NA</code></td>
+  <td>North America</td>
+  <td><code>rcl_settings_wisun_na</code></td>
+  <td><code>wisun_delta_tables_NA</code></td>
+</tr>
+<tr>
+  <td><code>WISUN_REGION_BZ</code></td>
+  <td>Brazil</td>
+  <td><code>rcl_settings_wisun_bz</code></td>
+  <td><code>wisun_delta_tables_BZ</code></td>
+</tr>
+</tbody>
+</table>
+
+<p>The region selects the RF settings, the MDR mapping table, the delta tables and default PHYs and
+MDR header channel that are valid in that region. Use the same region in the MDR TX and MDR RX
+examples. To use another PHY or channel, change the defaults of the selected region. The available
+option masks and channel ranges are listed next to them.</p>
+
 <h2>Example Usage</h2>
 
-<p>Run the example and press CONFIG_GPIO_BTN1 then MDR transmissions are issued
-to the TRX radio. On another board, run the rfMdrRx example of the same base
-PHY and frequency. When a packet is transmitted, CONFIG_PIN_GLED is
+<p>Run the example. After the TRX is configured, MDR transmissions are issued to
+the TRX radio every 500 ms. On another board, run the rfMdrRx example of the
+same base PHY and frequency. When a packet is transmitted, CONFIG_PIN_GLED is
 toggled.</p>
 
 <h2>Application Design Details</h2>
@@ -108,11 +193,12 @@ toggled.</p>
 <li>Payload Buffer</li>
 <li>Chaining first TX (Header) to the second TX (Payload)</li>
 </ul></li>
-<li>Stores the data streams to the TRX using TRX_Host_storeStream()</li>
-<li>Store the commands to the TRX using TRX_Host_storeCmds()</li>
-<li>Waits for a button push</li>
-<li>Submit the TX command chain to the radio and toggle CONFIG_PIN_GLED every
-time a packet is transmitted</li>
+<li>Stores the commands to the TRX using TRX_Host_storeCmds()</li>
+<li>Stores the MDR header stream once using TRX_Host_storeStream() with
+Stream_Retention_Flush_Never, so it is reused for every transmission</li>
+<li>Every 500 ms, stores the MDR packet stream using TRX_Host_storeStream(),
+submits the command chain starting with the TX (Header) command and toggles
+CONFIG_PIN_GLED when the last command in the chain has finished</li>
 </ol>
 
     </div>

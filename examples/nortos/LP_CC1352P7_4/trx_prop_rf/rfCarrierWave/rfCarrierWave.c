@@ -40,7 +40,6 @@
  *****************************************************************************/
 
 /***** Includes *****/
-#include <unistd.h>
 
 /* TI Drivers */
 #include <ti/drivers/GPIO.h>
@@ -64,12 +63,6 @@
 // ID of the PHY configuration on the TRX. Can be anything in the range 1, TRX_MAX_CONFIGURATIONS inclusive
 #define RF_CONFIG_ID     (1U)
 
-// Reference of the Front End (FE) configuration on the TRX. Can be any 32-bit value
-#define FE_CONFIG_REFERENCE (0xFEFEFEFE)
-
-// Reference of the PHY configuration on the TRX. Can be any 32-bit value
-#define RF_CONFIG_REFERENCE (0xF000000D)
-
 /***** Prototypes *****/
 
 static void generalCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
@@ -87,17 +80,17 @@ static void storeDeviceConfigCallback(TRX_Host_Handle handle, uintptr_t pConfigD
 /***** Variable declarations *****/
 
 /* Semaphore signaling configurations were submitted to the TRX */
-SemaphoreP_Handle configurationSem;
+SemaphoreP_Handle configSem;
 
 /* Semaphore signaling the device configuration was stored on the TRX */
-SemaphoreP_Handle storeDeviceConfigCompleteSem;
+SemaphoreP_Handle deviceConfigStoreCompleteSem;
 
 // LRF register configurations
-#include "source/ti/trx/rfconfig/BP_EM_CC1407P_SE/rcl_settings_wisun.h"
-#define RF_CONFIG_SIZE (LRF_mainRegConfig_wisun_byteCount)
-#define RF_CONFIG_PTR  ((uint8_t *)LRF_mainRegConfig_wisun)
-#define FE_CONFIG_SIZE (LRF_frontendRegConfig_wisun_byteCount)
-#define FE_CONFIG_PTR  ((uint8_t *)LRF_frontendRegConfig_wisun)
+#include "rfconfig/BP_CC140XP_X_FE/rcl_settings_wisun_hash.h"
+#define RF_CONFIG_SIZE (LRF_mainRegConfig_byteCount)
+#define RF_CONFIG_PTR  ((uint8_t *)LRF_mainRegConfig)
+#define FE_CONFIG_SIZE (LRF_frontendRegConfig_byteCount)
+#define FE_CONFIG_PTR  ((uint8_t *)LRF_frontendRegConfig)
 
 
 /* Handle to the RF driver object */
@@ -117,7 +110,11 @@ static void storeDeviceConfigCallback(TRX_Host_Handle handle, uintptr_t pConfigD
 
     if(TRX_EventDeviceConfigStoreComplete & events)
     {
-        SemaphoreP_post(storeDeviceConfigCompleteSem);
+        SemaphoreP_post(deviceConfigStoreCompleteSem);
+    }
+    if(TRX_EventDeviceConfigPersistComplete & events)
+    {
+        SemaphoreP_post(deviceConfigStoreCompleteSem);
     }
 }
 
@@ -142,18 +139,18 @@ static void configCallback(TRX_Host_Handle handle, uintptr_t pConfigData,
 
     if(TRX_EventNvEraseComplete & events)
     {
-        SemaphoreP_post(configurationSem);
+        SemaphoreP_post(configSem);
     }
 
     if(TRX_EventConfigStoreComplete & events)
     {
         // Would typically post a semaphore being pended on elsewhere
-        SemaphoreP_post(configurationSem);
+        SemaphoreP_post(configSem);
     }
 
     if(TRX_EventConfigPersistComplete & events)
     {
-        SemaphoreP_post(configurationSem);
+        SemaphoreP_post(configSem);
     }
 }
 
@@ -175,14 +172,14 @@ static void transmitTestCallback(TRX_Host_Handle handle, uintptr_t pCmdStore,
 void *mainThread(void *arg0)
 {
     /* Initialize the configuration semaphore */
-    SemaphoreP_Params semParams;
-    SemaphoreP_Params_init(&semParams);
-    configurationSem = SemaphoreP_create(0,&semParams);
+    SemaphoreP_Params semParamsConfig;
+    SemaphoreP_Params_init(&semParamsConfig);
+    configSem = SemaphoreP_create(0,&semParamsConfig);
 
     /* Initialize the store device config complete semaphore */
-    SemaphoreP_Params semParamsStoreDeviceConfig;
-    SemaphoreP_Params_init(&semParamsStoreDeviceConfig);
-    storeDeviceConfigCompleteSem = SemaphoreP_create(0, &semParamsStoreDeviceConfig);
+    SemaphoreP_Params semParamsDeviceConfigStoreComplete;
+    SemaphoreP_Params_init(&semParamsDeviceConfigStoreComplete);
+    deviceConfigStoreCompleteSem = SemaphoreP_create(0, &semParamsDeviceConfigStoreComplete);
 
     /* Init the RF driver */
     TRX_Host_Params params = {
@@ -190,12 +187,6 @@ void *mainThread(void *arg0)
         .generalCb = generalCallback,
         .arg = (uintptr_t)NULL
     };
-    // Reset TRX by toggling the reset pin
-    GPIO_setConfig(TRX_RESET, GPIO_CFG_OUTPUT | GPIO_CFG_OUT_STR_HIGH | GPIO_CFG_OUT_HIGH);
-    GPIO_write(TRX_RESET, 0);
-    usleep(100); // keep reset low for 100us (empirically found)
-    GPIO_write(TRX_RESET, 1);
-    usleep(100); // wait for 100us after releasing reset
 
     trxHostHandle = TRX_Host_open(&params);
 
@@ -205,52 +196,89 @@ void *mainThread(void *arg0)
     TRX_DeviceConfigData deviceConfig = {
         .dioConfig = {
             .dio0 = DIO0_UNCHANGED,
-            .dio2 = DIO2_HIGH_PA,        // Must not be changed when using the boosterpack
-            .dio3 = DIO3_LOW_PA_AND_LNA, // Must not be changed when using the boosterpack
+            .dio2 = DIO2_HIGH_PA,        // Must not be changed when using the BP_CC140XP_X_FE boosterpack
+            .dio3 = DIO3_LOW_PA_AND_LNA, // Must not be changed when using the BP_CC140XP_X_FE boosterpack
             .dio4 = DIO4_UNCHANGED,
             .dio5 = DIO5_UNCHANGED,
             .dio6 = DIO6_UNCHANGED,
             .dio7 = DIO7_UNCHANGED,
         },
         .clockConfig = TRX_ClockConfig_XOSC,
+        .voltageConfig = TRX_VoltageConfig_DCDC,
+        .reserved = 0U,
         .powerMode = {
             .dwellTimeUs = 0U,
-            .powerPolicy = (TRX_PowerPolicy)0,
+            .powerPolicy = TRX_PowerPolicy_StandbyDisallow,
+            .flashPolicy = TRX_FlashPolicy_DisableInIdle,
+            .reserved = 0U,
         },
         .rfMode = TRX_RfMode_SUN,
+        .clockSettings = {
+            .q1Cap = 0x23U,
+            .q2Cap = 0x23U,
+            .xtalIref = 5U,
+            .tcxoType = TRX_TcxoType_ClippedSine,
+            .tcxoWaitDelay = 125U,     // Units of 16 us
+            .reserved = 0U,
+        },
     };
-    status = TRX_Host_storeDeviceConfig(trxHostHandle, deviceConfig, storeDeviceConfigCallback);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(storeDeviceConfigCompleteSem, SemaphoreP_WAIT_FOREVER);
+    /* Calculate a hash over the device config and use in combination with the frontend config hash to see if the 
+       either of those configs has changed. An alternative is to read the device config stored in the TRX, but the method of a 
+       hash is presumably faster since it does not include SPI communication. */
+    uint16_t deviceConfigHash = TRX_Host_computeCRC16((uint8_t *)&deviceConfig, sizeof(deviceConfig));
 
-    //erase NV
-    status = TRX_Host_eraseNv(trxHostHandle, configCallback);
-    while(TRX_Host_Success != status);
-    SemaphoreP_pend(configurationSem, SemaphoreP_WAIT_FOREVER);
+    /* Check if the config is present */
+    uint32_t refFrontend;
+    uint32_t refConfig;
+    bool loadConfig = true;
+    if (TRX_Host_getConfigReference(trxHostHandle, TRX_CONFIG_ID_FRONTEND, &refFrontend) == TRX_Host_Success &&
+        TRX_Host_getConfigReference(trxHostHandle, RF_CONFIG_ID, &refConfig) == TRX_Host_Success)
+    {
+        if (refFrontend == (LRF_frontendRegConfig_HASH ^ deviceConfigHash) &&
+            refConfig == LRF_mainRegConfig_HASH)
+        {
+            /* Correct config is already present in the right slots - no need to update NV memory */
+            loadConfig = false;
+        }
+    }
+    /* Load the config only if not present. This ensures minimal startup time and avoids doing unnecessary erase cycles on the NV memory */
+    if (loadConfig)
+    {
+        status = TRX_Host_eraseNv(trxHostHandle, configCallback);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
 
+        /* Load the device configuration into the TRX */
+        status = TRX_Host_storeDeviceConfig(trxHostHandle, &deviceConfig, storeDeviceConfigCallback);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(deviceConfigStoreCompleteSem, SemaphoreP_WAIT_FOREVER);
 
-    /* Load the front end configuration */
-    status = TRX_Host_storeConfig(trxHostHandle, TRX_CONFIG_ID_FRONTEND, FE_CONFIG_PTR, FE_CONFIG_SIZE,
-                                  FE_CONFIG_REFERENCE, true, configCallback, TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
-    while(TRX_Host_Success != status);
-    (void)SemaphoreP_pend(configurationSem, SemaphoreP_WAIT_FOREVER);    
-#ifdef TRX_CC1407
-    status = TRX_Host_persistConfig(trxHostHandle, TRX_CONFIG_ID_FRONTEND);
-    while(TRX_Host_Success != status);
-    (void)SemaphoreP_pend(configurationSem, SemaphoreP_WAIT_FOREVER);
-#endif
+        /* Persist the device config */
+        status = TRX_Host_persistDeviceConfig(trxHostHandle, false, storeDeviceConfigCallback);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(deviceConfigStoreCompleteSem, SemaphoreP_WAIT_FOREVER);
 
-    /* Load the phy configuration */
-    status = TRX_Host_storeConfig(trxHostHandle, RF_CONFIG_ID,
-                                  RF_CONFIG_PTR, RF_CONFIG_SIZE,
-                                  RF_CONFIG_REFERENCE, false, configCallback,
-                                  TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
-    while(TRX_Host_Success != status);
-    (void)SemaphoreP_pend(configurationSem, SemaphoreP_WAIT_FOREVER);
+        /* Load the front end configuration */
+        status = TRX_Host_storeConfig(trxHostHandle, TRX_CONFIG_ID_FRONTEND, FE_CONFIG_PTR, FE_CONFIG_SIZE,
+                                      (LRF_frontendRegConfig_HASH ^ deviceConfigHash), true, configCallback, TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+        status = TRX_Host_persistConfig(trxHostHandle, TRX_CONFIG_ID_FRONTEND);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
 
-    status = TRX_Host_persistConfig(trxHostHandle, RF_CONFIG_ID);
-    while(TRX_Host_Success != status);
-    (void)SemaphoreP_pend(configurationSem, SemaphoreP_WAIT_FOREVER);
+        /* Load the phy configuration */
+        status = TRX_Host_storeConfig(trxHostHandle, RF_CONFIG_ID,
+                                      RF_CONFIG_PTR, RF_CONFIG_SIZE,
+                                      LRF_mainRegConfig_HASH, false, configCallback,
+                                      TRX_EventConfigStoreComplete | TRX_EventConfigPersistComplete);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+
+        status = TRX_Host_persistConfig(trxHostHandle, RF_CONFIG_ID);
+        while(TRX_Host_Success != status);
+        SemaphoreP_pend(configSem, SemaphoreP_WAIT_FOREVER);
+    }
 
     /* Create a Tx Test command */
     cmdTxTest.slot = TX_CMD_SLOT;
@@ -262,7 +290,7 @@ void *mainThread(void *arg0)
     cmdTxTest.conflict_policy = TRX_ConflictPolicy_AlwaysInterrupt;
     cmdTxTest.allow_delay = false;
     cmdTxTest.params.txTest.phy0.config_id = RF_CONFIG_ID;
-    cmdTxTest.params.txTest.phy0.option_mask = TRX_PHY_FEATURE_FSK_MODE_2B_WISUN;
+    cmdTxTest.params.txTest.phy0.option_mask = TRX_PHY_FEATURE_FSK_MODE_2B;
     cmdTxTest.params.tx.pa = TRX_TxPa_High; //see also TRX_TxPa in TRX.h
     cmdTxTest.params.txTest.frequency = 920600;
     cmdTxTest.params.txTest.modem = TRX_RadioCommand_Modem_FSK;

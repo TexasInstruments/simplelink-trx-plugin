@@ -15,7 +15,9 @@ next to it's name.
 
 Example Summary
 ---------------
-NOTE: MDR examples are applicable only when using CC1407 tranceiver.
+Note: The provided MDR examples are applicable only when using CC1407 tranceiver.
+But with modifications to the example to use FSK phys as both base and new phy, it is 
+possible to implement MDR functionality for CC1404, CC1402 devices. 
 
 The WiSUN Modulation and Data Rate (MDR) negotiation receive example shows a
 simplified implementation of a receiving MDR packets with user selectable
@@ -45,6 +47,43 @@ The TRX Host RF Driver uses a HAL layer called the "platform". All IO, SPI, and 
 Note: If you are using the BP-CC140xP-8-FE as the evaluation board for the CC140x device, the frequency range to use in the examples must be 862-870 MHz.
 If you are using the BP-CC140xP-9-FE as the evaluation board for the CC140x device, the frequency range to use in the examples must be 902-928 MHz.
 These limitations are due to the presence of a SAW filter which limit the frequency range on RX.
+
+Supported TRX Devices and Boards
+--------------------------------
+The example is built for the host LaunchPad. The build cannot detect which TRX device or
+BoosterPack is attached, so check that your combination is supported before running it.
+
+| TRX device | Supported |
+|------------|-----------|
+| CC1407P | Yes |
+| CC1404P | No (see note in example summary) |
+| CC1402P | No (see note in example summary) |
+
+
+PHY used: SUN FSK and SUN OFDM, Wi-SUN (`rcl_settings_wisun` for Japan by default, see
+[Changing the Region](#changing-the-region)). The example sends the MDR packet with
+an OFDM PHY, so it needs CC1407P on BP-CC140XP-X-FE (`rfconfig/BP_CC140XP_X_FE`, built by default).
+
+The project also contains `rfconfig/BP_CC140XP_89_DF/rcl_settings_sun_fsk`, which is excluded from
+the build. It has the SUN FSK modes only, with no OFDM, and cannot be used with this example as
+delivered.
+
+Changing the Region
+-------------------
+The example is set up for Japan. To use another Wi-SUN region, set `WISUN_REGION` at the top of the
+example source file to one of:
+
+| `WISUN_REGION` | Region | RF settings | Delta tables |
+|----------------|--------|-------------|--------------|
+| `WISUN_REGION_JP` (default) | Japan | `rcl_settings_wisun` | `wisun_delta_tables_JP` |
+| `WISUN_REGION_EU1` | Europe 1 | `rcl_settings_wisun_eu` | `wisun_delta_tables_EU1` |
+| `WISUN_REGION_NA` | North America | `rcl_settings_wisun_na` | `wisun_delta_tables_NA` |
+| `WISUN_REGION_BZ` | Brazil | `rcl_settings_wisun_bz` | `wisun_delta_tables_BZ` |
+
+The region selects the RF settings, the MDR mapping table, the delta tables and default PHYs and
+MDR header channel that are valid in that region. Use the same region in the MDR TX and MDR RX
+examples. To use another PHY or channel, change the defaults of the selected region. The available
+option masks and channel ranges are listed next to them.
 
 Example Usage
 -------------

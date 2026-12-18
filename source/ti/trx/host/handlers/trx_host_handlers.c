@@ -59,7 +59,7 @@
 #include <ti/trx/TRX.h>
 #include <ti/trx/host/trx_host.h>
 #include <ti/trx/host/private/trx_host_private.h>
-#include <ti/trx/host//handlers/trx_host_handlers.h>
+#include <ti/trx/host/handlers/trx_host_handlers.h>
 #include <ti/trx/host/utility/utils.h>
 #include <ti/trx/host/utility/list/list.h>
 
@@ -1258,7 +1258,7 @@ static void processReqNvErase(TRX_Host_Handle handle, TRX_Request *pReq,
     *subscribedEvents |= TRX_EventNvEraseComplete;
 
     TRX_Request_LastStatus *pReqLastStatus = (TRX_Request_LastStatus *)pReq;
-    RequestStatus requestStatus = pReqLastStatus->status;
+    TRX_RequestStatus requestStatus = pReqLastStatus->status;
 
     if(TRX_STATUS_SUCCESS == requestStatus)
     {

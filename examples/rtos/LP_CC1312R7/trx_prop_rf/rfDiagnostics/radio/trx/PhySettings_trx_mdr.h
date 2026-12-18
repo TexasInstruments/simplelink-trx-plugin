@@ -41,6 +41,7 @@
 #include <ti/trx/host/trx_host.h>
 #include "PhySettings_trx.h"
 
+
 /* Relative delay between end of MDR mode switch packet
   * on base PHY and start of payload packet on new PHY
   */
@@ -70,27 +71,22 @@ typedef enum
 } PhySettings_Trx_region;
 
 typedef struct PhySettings_MdrRfEntry_t{
-    PhySettings_Trx_mdrPhyIndex PhySettings_phyIndex;
+    PhySettings_Trx_mdrPhyIndex phyIndex;
     TRX_RadioCommand_Modem modem;
     Header_Settings header;
     uint16_t optionMask;
-    char PhySettings_phyName[100];
-    PhySettings_testType  PhySettings_testType;
+    char phyName[100];
     bool loadDeltaTable;
     uint16_t minChannel;
     uint16_t maxChannel;
-    uint32_t csSettlingTimeUs;
-    uint32_t csSamplePeriodUs;
-    uint32_t csTimeoutUsPerRegion[Num_Phy_Regions];
     int8_t csRSSIOverridePerRegion[Num_Phy_Regions];
     uint8_t csWindowSamplesPerRegion[Num_Phy_Regions];
     uint8_t csCountSamplesPerRegion[Num_Phy_Regions];
-    TRX_CarrierSenseExitCondition csExitCondPerRegion[Num_Phy_Regions];
 }PhySettings_Trx_MdrRfEntry;
 
 typedef struct PhySettings_Trx_MdrRfSetting_t{
-    uint8_t *rfConfig;
-    TRX_WisunMdrMappingTable *mappingTable;
+    PhySettings_Trx_RfConfig rfConfig;
+    const TRX_WisunMdrMappingTable *mappingTable;
     PhySettings_Trx_MdrRfEntry phys[Num_MdrPhy_Settings];
 }PhySettings_Trx_MdrRfSetting;
 
@@ -123,6 +119,15 @@ typedef int16_t (*MDR_Delta_GetChannelFromFreq)(uint16_t channelPlanId, uint32_t
 typedef const uint32_t *(*MDR_Delta_GetDeltaTable)(uint16_t channelPlanId);
 
 /**
+ * Returns the hash of the delta table associated with the channel plan
+ *
+ * @param[in] channelPlanId Current channel plan ID
+ *
+ * @return hash of the delta table associated with the input channel plan
+ */
+typedef uint32_t (*MDR_Delta_GetDeltaTableHash)(uint16_t channelPlanId);
+
+/**
  * Returns the base index for the input channel and channel plan
  *
  * @param[in] channelPlanId Current channel plan ID
@@ -146,6 +151,7 @@ typedef struct PhySettings_Trx_MdrRegionSetting_t{
     MDR_Delta_GetChannelPlanId getChannelPlanId;
     MDR_Delta_GetChannelFromFreq getChannelFromFreq;
     MDR_Delta_GetDeltaTable getDeltaTable;
+    MDR_Delta_GetDeltaTableHash getDeltaTableHash;
     MDR_Delta_GetBaseIndex getBaseIndex;
     MDR_Delta_GetFreqFromChan getFreqFromChan;
 }PhySettings_Trx_MdrRegionSetting;

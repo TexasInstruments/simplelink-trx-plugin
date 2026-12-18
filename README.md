@@ -15,20 +15,17 @@ designs and platforms.
 This plugin is intended to work with the [SimpleLink Low Power F2 SDK](https://github.com/TexasInstruments/simplelink-lowpower-f2-sdk). 
 You will need to install the F2 SDK before using this plugin.
 
-This is version 1.00.00.53 of the SimpleLink TRX Plugin.
+This is version 1.00.00.67 of the SimpleLink TRX Plugin.
 
 ## What's New
-  - **This version only contains internal metadata updates for integrating 
-    with the TI Developer Zone; there are no embedded software changes 
-    from the 1.00.00.52 release.**
 
-  - Device Configuration API can be used to set allow/disallow standby,
-    to set the GPIO configuration and for the RF Mode. Please see the
-    API guide for details.
-  - The BP-CC140XP board has been divided into one 868 MHz band variant
-    (BP-CC140XP-8-FE) and one 915 MHz band variant (BP-CC140XP-9-FE).
-    Please make sure to adjust the frequency settings in the embedded
-    example appropriately, since the SAW filter on these boards differ.
+  - This is the production release of CC1402P and CC1404P\!
+  - Sniff mode allows you to monitor the air for packets while
+    maintaining a low average power consumption.
+  - The new Off-chip Ack examples showcase how to compose an ACK packet
+    on the host side with the lowest latency.
+  - TCXO configuration is now possible through device configuration
+    APIs.
 ## About this Repository
 
 Although TI also offers this plugin via [a classic installer](https://www.ti.com/tool/download/SIMPLELINK-TRX-PLUGIN), it's
